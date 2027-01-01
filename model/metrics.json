@@ -2,16 +2,43 @@
   "trained": true,
   "mode": "random forest",
   "algorithm": "scikit-learn RandomForestClassifier",
-  "train_workbooks": 108,
-  "holdout_workbooks": 24,
-  "train_cells": 2908,
-  "holdout_cells": 652,
+  "sklearn_version": "1.9.1",
+  "parameters": {
+    "n_estimators": 64,
+    "max_depth": 12,
+    "min_samples_leaf": 2,
+    "class_weight": "balanced",
+    "random_state": 42,
+    "n_jobs": 1
+  },
+  "train_workbooks": 270,
+  "holdout_workbooks": 96,
+  "train_cells": 7094,
+  "holdout_cells": 2636,
   "train_families": 9,
   "holdout_families": 3,
-  "holdout_accuracy": 0.9724,
-  "holdout_f1_macro": 0.9445,
-  "split": "Entire synthetic workbook families 9\u201311 held out; no private Excel files in training data.",
-  "caveat": "Synthetic benchmark only; not production workbook accuracy. Role suggestions require review.",
+  "train_layouts": [
+    "vertical",
+    "horizontal",
+    "line_items",
+    "multi_sheet",
+    "cards"
+  ],
+  "unseen_layouts": [
+    "period_matrix",
+    "summary_first"
+  ],
+  "training_class_support": {
+    "label": 3307,
+    "input": 1408,
+    "constant": 903,
+    "intermediate": 834,
+    "output": 642
+  },
+  "holdout_accuracy": 0.9253,
+  "holdout_f1_macro": 0.8887,
+  "split": "Entire synthetic business families 9\u201311 held out. Known-layout holdout uses five seen layouts with unseen business families; challenge holdout additionally uses two unseen layouts. No workbook/cell random split, no private workbook data, no test fitting.",
+  "caveat": "All metrics are synthetic role-classification benchmarks, not real-world workbook classification or formula/calculation accuracy. Mean-workbook metrics weight every workbook equally; pooled macro F1 weights roles equally. Model only suggests roles, user confirms or corrects.",
   "features": [
     "formula",
     "number",
@@ -34,86 +61,465 @@
     "left_column",
     "unlocked"
   ],
+  "classes": [
+    "constant",
+    "input",
+    "intermediate",
+    "label",
+    "output"
+  ],
   "report": {
     "constant": {
-      "precision": 0.8679245283018868,
-      "recall": 0.9583333333333334,
-      "f1-score": 0.9108910891089109,
-      "support": 48.0
+      "precision": 0.8005952380952381,
+      "recall": 0.890728476821192,
+      "f1-score": 0.8432601880877743,
+      "support": 302.0
     },
     "input": {
-      "precision": 0.9809523809523809,
-      "recall": 0.9363636363636364,
-      "f1-score": 0.958139534883721,
-      "support": 110.0
+      "precision": 0.9461400359066428,
+      "recall": 0.9070567986230637,
+      "f1-score": 0.9261862917398945,
+      "support": 581.0
     },
     "intermediate": {
-      "precision": 0.975609756097561,
-      "recall": 0.8333333333333334,
-      "f1-score": 0.898876404494382,
-      "support": 48.0
+      "precision": 0.7938144329896907,
+      "recall": 0.8619402985074627,
+      "f1-score": 0.8264758497316637,
+      "support": 268.0
     },
     "label": {
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1-score": 1.0,
-      "support": 350.0
+      "precision": 0.9973451327433628,
+      "recall": 0.9885964912280701,
+      "f1-score": 0.9929515418502203,
+      "support": 1140.0
     },
     "output": {
-      "precision": 0.9223300970873787,
-      "recall": 0.9895833333333334,
-      "f1-score": 0.9547738693467337,
-      "support": 96.0
+      "precision": 0.8850931677018633,
+      "recall": 0.8260869565217391,
+      "f1-score": 0.8545727136431784,
+      "support": 345.0
     },
-    "accuracy": 0.9723926380368099,
+    "accuracy": 0.9252655538694993,
     "macro avg": {
-      "precision": 0.9493633524878415,
-      "recall": 0.9435227272727273,
-      "f1-score": 0.9445361795667495,
-      "support": 652.0
+      "precision": 0.8845976014873594,
+      "recall": 0.8948818043403055,
+      "f1-score": 0.8886893170105463,
+      "support": 2636.0
     },
     "weighted avg": {
-      "precision": 0.973831436926877,
-      "recall": 0.9723926380368099,
-      "f1-score": 0.9722737423120456,
-      "support": 652.0
+      "precision": 0.928133529966743,
+      "recall": 0.9252655538694993,
+      "f1-score": 0.9260495766113885,
+      "support": 2636.0
     }
   },
   "confusion_matrix": [
     [
-      46,
-      2,
+      269,
+      30,
+      0,
+      3,
+      0
+    ],
+    [
+      54,
+      527,
       0,
       0,
       0
     ],
     [
-      7,
-      103,
       0,
       0,
+      231,
+      0,
+      37
+    ],
+    [
+      13,
+      0,
+      0,
+      1127,
       0
     ],
     [
       0,
       0,
-      40,
+      60,
       0,
-      8
-    ],
-    [
-      0,
-      0,
-      0,
-      350,
-      0
-    ],
-    [
-      0,
-      0,
-      1,
-      0,
-      95
+      285
     ]
-  ]
+  ],
+  "evaluation": {
+    "combined": {
+      "workbooks": 96,
+      "cells": 2636,
+      "accuracy": 0.9253,
+      "f1_macro": 0.8887,
+      "mean_workbook_accuracy": 0.9328,
+      "mean_workbook_f1_macro": 0.8751,
+      "minimum_workbook_accuracy": 0.8182,
+      "class_support": {
+        "label": 1140,
+        "input": 581,
+        "constant": 302,
+        "intermediate": 268,
+        "output": 345
+      },
+      "by_layout": {
+        "cards": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9683,
+          "mean_workbook_f1_macro": 0.9039
+        },
+        "horizontal": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9358,
+          "mean_workbook_f1_macro": 0.8627
+        },
+        "line_items": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9151,
+          "mean_workbook_f1_macro": 0.9041
+        },
+        "multi_sheet": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9846,
+          "mean_workbook_f1_macro": 0.9607
+        },
+        "period_matrix": {
+          "workbooks": 18,
+          "mean_workbook_accuracy": 0.8803,
+          "mean_workbook_f1_macro": 0.8285
+        },
+        "summary_first": {
+          "workbooks": 18,
+          "mean_workbook_accuracy": 0.9386,
+          "mean_workbook_f1_macro": 0.8421
+        },
+        "vertical": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9302,
+          "mean_workbook_f1_macro": 0.8632
+        }
+      },
+      "report": {
+        "constant": {
+          "precision": 0.8005952380952381,
+          "recall": 0.890728476821192,
+          "f1-score": 0.8432601880877743,
+          "support": 302.0
+        },
+        "input": {
+          "precision": 0.9461400359066428,
+          "recall": 0.9070567986230637,
+          "f1-score": 0.9261862917398945,
+          "support": 581.0
+        },
+        "intermediate": {
+          "precision": 0.7938144329896907,
+          "recall": 0.8619402985074627,
+          "f1-score": 0.8264758497316637,
+          "support": 268.0
+        },
+        "label": {
+          "precision": 0.9973451327433628,
+          "recall": 0.9885964912280701,
+          "f1-score": 0.9929515418502203,
+          "support": 1140.0
+        },
+        "output": {
+          "precision": 0.8850931677018633,
+          "recall": 0.8260869565217391,
+          "f1-score": 0.8545727136431784,
+          "support": 345.0
+        },
+        "accuracy": 0.9252655538694993,
+        "macro avg": {
+          "precision": 0.8845976014873594,
+          "recall": 0.8948818043403055,
+          "f1-score": 0.8886893170105463,
+          "support": 2636.0
+        },
+        "weighted avg": {
+          "precision": 0.928133529966743,
+          "recall": 0.9252655538694993,
+          "f1-score": 0.9260495766113885,
+          "support": 2636.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          269,
+          30,
+          0,
+          3,
+          0
+        ],
+        [
+          54,
+          527,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          231,
+          0,
+          37
+        ],
+        [
+          13,
+          0,
+          0,
+          1127,
+          0
+        ],
+        [
+          0,
+          0,
+          60,
+          0,
+          285
+        ]
+      ]
+    },
+    "known_layout_holdout": {
+      "workbooks": 60,
+      "cells": 1568,
+      "accuracy": 0.9432,
+      "f1_macro": 0.9205,
+      "mean_workbook_accuracy": 0.9468,
+      "mean_workbook_f1_macro": 0.8989,
+      "minimum_workbook_accuracy": 0.8182,
+      "class_support": {
+        "label": 732,
+        "input": 311,
+        "constant": 200,
+        "intermediate": 184,
+        "output": 141
+      },
+      "by_layout": {
+        "cards": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9683,
+          "mean_workbook_f1_macro": 0.9039
+        },
+        "horizontal": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9358,
+          "mean_workbook_f1_macro": 0.8627
+        },
+        "line_items": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9151,
+          "mean_workbook_f1_macro": 0.9041
+        },
+        "multi_sheet": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9846,
+          "mean_workbook_f1_macro": 0.9607
+        },
+        "vertical": {
+          "workbooks": 12,
+          "mean_workbook_accuracy": 0.9302,
+          "mean_workbook_f1_macro": 0.8632
+        }
+      },
+      "report": {
+        "constant": {
+          "precision": 0.7939914163090128,
+          "recall": 0.925,
+          "f1-score": 0.8545034642032333,
+          "support": 200.0
+        },
+        "input": {
+          "precision": 0.9581881533101045,
+          "recall": 0.8842443729903537,
+          "f1-score": 0.919732441471572,
+          "support": 311.0
+        },
+        "intermediate": {
+          "precision": 0.9593023255813954,
+          "recall": 0.8967391304347826,
+          "f1-score": 0.9269662921348315,
+          "support": 184.0
+        },
+        "label": {
+          "precision": 0.995850622406639,
+          "recall": 0.9836065573770492,
+          "f1-score": 0.9896907216494846,
+          "support": 732.0
+        },
+        "output": {
+          "precision": 0.8758169934640523,
+          "recall": 0.950354609929078,
+          "f1-score": 0.9115646258503401,
+          "support": 141.0
+        },
+        "accuracy": 0.9432397959183674,
+        "macro avg": {
+          "precision": 0.9166299022142408,
+          "recall": 0.9279889341462526,
+          "f1-score": 0.9204915090618924,
+          "support": 1568.0
+        },
+        "weighted avg": {
+          "precision": 0.9475505602859139,
+          "recall": 0.9432397959183674,
+          "f1-score": 0.9441859058567825,
+          "support": 1568.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          185,
+          12,
+          0,
+          3,
+          0
+        ],
+        [
+          36,
+          275,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          165,
+          0,
+          19
+        ],
+        [
+          12,
+          0,
+          0,
+          720,
+          0
+        ],
+        [
+          0,
+          0,
+          7,
+          0,
+          134
+        ]
+      ]
+    },
+    "unseen_layout_holdout": {
+      "workbooks": 36,
+      "cells": 1068,
+      "accuracy": 0.8989,
+      "f1_macro": 0.8423,
+      "mean_workbook_accuracy": 0.9094,
+      "mean_workbook_f1_macro": 0.8353,
+      "minimum_workbook_accuracy": 0.8235,
+      "class_support": {
+        "label": 408,
+        "input": 270,
+        "constant": 102,
+        "intermediate": 84,
+        "output": 204
+      },
+      "by_layout": {
+        "period_matrix": {
+          "workbooks": 18,
+          "mean_workbook_accuracy": 0.8803,
+          "mean_workbook_f1_macro": 0.8285
+        },
+        "summary_first": {
+          "workbooks": 18,
+          "mean_workbook_accuracy": 0.9386,
+          "mean_workbook_f1_macro": 0.8421
+        }
+      },
+      "report": {
+        "constant": {
+          "precision": 0.8155339805825242,
+          "recall": 0.8235294117647058,
+          "f1-score": 0.8195121951219512,
+          "support": 102.0
+        },
+        "input": {
+          "precision": 0.9333333333333333,
+          "recall": 0.9333333333333333,
+          "f1-score": 0.9333333333333333,
+          "support": 270.0
+        },
+        "intermediate": {
+          "precision": 0.5546218487394958,
+          "recall": 0.7857142857142857,
+          "f1-score": 0.6502463054187192,
+          "support": 84.0
+        },
+        "label": {
+          "precision": 1.0,
+          "recall": 0.9975490196078431,
+          "f1-score": 0.9987730061349693,
+          "support": 408.0
+        },
+        "output": {
+          "precision": 0.893491124260355,
+          "recall": 0.7401960784313726,
+          "f1-score": 0.8096514745308311,
+          "support": 204.0
+        },
+        "accuracy": 0.898876404494382,
+        "macro avg": {
+          "precision": 0.8393960573831416,
+          "recall": 0.8560644257703082,
+          "f1-score": 0.8423032629079609,
+          "support": 1068.0
+        },
+        "weighted avg": {
+          "precision": 0.9101543920062243,
+          "recall": 0.898876404494382,
+          "f1-score": 0.901572304180682,
+          "support": 1068.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          84,
+          18,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          252,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          66,
+          0,
+          18
+        ],
+        [
+          1,
+          0,
+          0,
+          407,
+          0
+        ],
+        [
+          0,
+          0,
+          53,
+          0,
+          151
+        ]
+      ]
+    }
+  }
 }

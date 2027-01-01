@@ -1,8 +1,20 @@
-# ExcelFlow AI
+# ExcelFlow AI — spreadsheet model studio
 
-Turn formula-bearing Excel workbooks into an interactive calculator with editable input assumptions, recomputed results, dependency diagrams, sensitivity charts, and explainable cell-role suggestions.
+[**Live demo**](https://excelflow-ai.onrender.com/) · [**Source code**](https://github.com/omkumargupta3000/ExcelFlow-AI)
 
-Inspired by a fixed transport-cost estimator: instead of writing a new interface for every costing spreadsheet, ExcelFlow reads each workbook's formulas and dependencies and generates a reusable model studio. The included transport, lending and sales examples are invented, not employer documents.
+Turn formula-bearing Excel workbooks into an interactive calculator. Import a workbook and, when needed, its explicitly supplied linked .xlsx files; confirm suggested inputs and outputs; change assumptions; view results, dependency diagrams and what-if charts. The tool was inspired by the challenge of manually implementing a transport-cost estimator for specific spreadsheets. It generalizes that workflow without copying any employer data or requiring manual formula rewrites.
+
+The public demo uses a free server and may need a minute to wake. Please use invented or non-sensitive sample files.
+
+## Try the workflow
+
+1. Open a sample model (transport, loan, margin, or a two-workbook budget), or upload a formula-bearing .xlsx.
+2. Verify the cell-role suggestions. Check the input fields and output calculations you actually want.
+3. Use the calculator, formula map, sensitivity line chart or composition chart. Each result retains its actual workbook reference.
+4. Ask the **ExcelFlow Agent** at the top of the screen. For example, on the transport sample: “What if diesel price increases by 10%?” It previews the genuine calculation and shows the executed tool steps. Apply the scenario only if you want to.
+5. Export the results to CSV. The original workbook remains unchanged.
+
+Included sample downloads: [transport](examples/transport.xlsx), [loan](examples/loan.xlsx), [profit](examples/profit.xlsx), [linked budget](examples/Budget.xlsx) and [supplier rates](examples/Rates.xlsx). These are original synthetic examples, not real business or employer workbooks.
 
 ## Run locally
 
@@ -10,55 +22,76 @@ Requires Python 3.10+.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python app.py
 ```
 
-Open http://127.0.0.1:8800. Try a built-in example or upload a formula-bearing .xlsx file, verify the suggested inputs/outputs, then edit assumptions. The studio offers CSV export, downloadable sample spreadsheets, dependency flowcharts, sensitivity scenarios and a selected-output composition chart.
+Open http://127.0.0.1:8800.
 
 ## Architecture
 
 ```text
-.xlsx upload
-   |
-   +-- Workbook inspection / limits / openpyxl
-   |
-   +-- Formula tokenizer -> AST -> dependency graph
-   |                            -> deterministic evaluator
-   |
-   +-- Structural, formatting and label features
-   |                            -> trained random forest -> editable role suggestions
-   |
-   +-- Flask API -> HTML / CSS / JavaScript model studio
-                 -> baseline/current output, graphs, sensitivity and CSV
-                 -> optional context-grounded AI explanation
+.xlsx upload      optional explicitly supplied companion files
+    |                            |
+    +--- Openpyxl, bounded archive inspection, link-manifest reader
+    |
+    +--- Formula tokenizer -> abstract syntax tree (AST)
+    |                           |-> dependency graph
+    |                           |-> deterministic evaluator
+    |
+    +--- 20 cell features -> trained random forest -> role suggestions
+    |
+    +--- Flask JSON API -> HTML / CSS / JavaScript studio
+                        |-> calculator, formula map, scenario charts
+                        |-> bounded assistant intent router
+                            |-> inspect / trace / verify / calculate / compare
+                            |-> what-if / sensitivity tools
+                            |-> optional external LLM narration
 ```
 
-Calculation is **not** performed by ML or an LLM. The formula interpreter is the source of numerical results; machine learning only suggests whether a cell is a label, input, constant, intermediate calculation or output. Users can override suggestions. Formulas with unsupported features or invalid references produce explicit errors.
+Calculation is **not performed by ML or an LLM**. The custom formula interpreter is the numerical authority. The classifier predicts possible cell roles, and the user confirms them. The assistant invokes specific local tools and reports their actual calculations; it does not have arbitrary code execution, network access to workbook links, or a general-purpose autonomous LLM in the default deployment.
 
-### Formula coverage
+### Supported formulas
 
-Supported subsets include arithmetic, comparisons, percentages, ranges, named ranges, absolute and cross-sheet references; SUM, AVERAGE, MIN, MAX, MEDIAN, COUNT, COUNTA, PRODUCT, SUMPRODUCT, SUMIF(S), COUNTIF(S), AVERAGEIF(S), IF, IFS, IFERROR, IFNA, AND, OR, NOT, ABS, ROUND, ROUNDUP, ROUNDDOWN, INT, TRUNC, MOD, SQRT, POWER, LEN, LOWER, UPPER, TRIM, CONCAT, CONCATENATE, LEFT, RIGHT, MID, ISNUMBER, ISTEXT, ISBLANK, exact INDEX/MATCH, VLOOKUP/HLOOKUP, XLOOKUP, PMT and NPV.
+The supported subsets include:
 
-This is not a replacement for all of Excel: VBA/macros, external workbook links, table/structured references, dynamic spill/array formulas, volatile functions, approximate lookups, circular references and unsupported date/time or other functions are not guaranteed or implemented. Excel coercion, blank/error and formatting semantics can differ. Review all workbook results against Excel before using for business decisions. .xls, .xlsm, .csv, PDF and PowerPoint are not accepted; PowerPoint does not ordinarily contain executable workbook formulas.
+- Arithmetic, comparisons, percentages, cell/range and named references, absolute references, cross-worksheet references.
+- SUM, AVERAGE, MIN, MAX, MEDIAN, COUNT, COUNTA, PRODUCT, SUMPRODUCT, SUMIF(S), COUNTIF(S), AVERAGEIF(S).
+- IF, IFS, IFERROR, IFNA, AND, OR, NOT.
+- ABS, ROUND, ROUNDUP, ROUNDDOWN, INT, TRUNC, MOD, SQRT, POWER.
+- LEN, LOWER, UPPER, TRIM, CONCAT, CONCATENATE, LEFT, RIGHT, MID, ISNUMBER, ISTEXT, ISBLANK.
+- INDEX and exact MATCH, exact VLOOKUP/HLOOKUP, exact first-to-last XLOOKUP, PMT and NPV.
 
-The interpreter runs formulas as restricted syntax, not arbitrary Python code. The upload also compares recalculated baseline values to saved Excel formula caches when available and reports mismatches and missing caches. Saved values may be stale; this is a consistency check, not a proof of equivalence. The upload limit is 5 MB; decompression and calculation complexity are bounded. The pie chart displays user-selected non-negative numbers; select comparable quantities that represent parts of a meaningful whole. Known conflicting units and selected outputs that depend on one another are blocked, and the user must confirm comparability before displaying the chart.
+The tests explicitly cover direct logical/numeric-text arguments in SUM/COUNT, reference-vs-literal semantics, date serial values, exact-match restrictions, and SUMPRODUCT matching array dimensions.
 
-### Machine learning
+This is **not a full Excel replacement**. Macros, VBA, structured references, dynamic arrays/spills, volatile functions, circular iteration, approximate/wildcard lookup modes, and unimplemented functions are not guaranteed. Some formatting, dates, coercion, blank and error semantics may differ. Unsupported or unresolved calculations are returned as explicit errors, never as invented outputs. Review workbook results against Excel before relying on them for business decisions. PowerPoint, PDF, .csv, .xls and .xlsm are not executable workbook inputs here.
 
-Training creates synthetic labeled examples with randomized positions, number formats, labels, styles and some multi-sheet structures. The scikit-learn RandomForestClassifier (48 trees, depth 10, balanced class weights) uses 20 features: cell data type, styling, text cues, formula dependency counts, neighbouring text, position and protection.
+### Linked workbooks
 
-| Evaluation | Result |
-|---|---:|
-| Training | 108 workbooks / 2,908 cells |
-| Held-out evaluation | 24 workbooks / 652 cells |
-| Held-out cell-role accuracy | 97.24% |
-| Held-out macro F1 | 94.45% |
+ExcelFlow accepts one primary .xlsx and up to three linked .xlsx companions, with **5 MB combined size**, 20 total worksheets and 15,000 populated/styled cells. Add companions using **+ Linked files**. Select all required companion files together.
 
-Three whole synthetic scenario families are withheld from training. Labels and spreadsheet skeletons are synthetic; they represent a small set of patterns and may resemble each other. These metrics are not evidence of generalization to all real Excel formats or formula arithmetic accuracy. The tree ensemble is portable JSON, so inference needs neither scikit-learn nor a pickle loader. Full report and confusion matrix: model/metrics.json.
+- Cross-sheet formulas resolve through the actual worksheet graph.
+- External filename or indexed-reference metadata resolves against explicitly uploaded workbook basenames in memory (case-insensitive, unique names).
+- External workbook links are never fetched from the device, disk path, URL or network, and cached external values are never used to fill missing inputs.
+- Missing workbook, worksheet or single linked cell produces #EXTERNAL!; dependent outputs inherit that error, including IFERROR-wrapped formulas. Even an unselected branch with an unresolved external dependency is blocked conservatively.
+- In a supplied companion, references back to the named primary can resolve; cycles are detected, not iterated.
+- The linked-workbook demo computes a budget from primary assumptions and a supplied rate workbook. The manual test changes both files' input values and verifies downstream total and per-unit cost.
 
-Retrain and test:
+### ML: classification, not formula prediction
+
+The training engine creates synthetic, independently labelled cells with randomised styles, placement and formula structures. The dataset spans 12 domain families and seven structural layouts, including vertical, horizontal, line-item tables, separate settings/summary sheets, scattered cards, period matrices and summary-first layouts. Three domain families and two layouts are withheld from training.
+
+The scikit-learn RandomForestClassifier (64 trees, max depth 12, balanced class weights) uses 20 features: data types, styles, protection, label cues, formula dependency/dependent counts, neighbouring text and relative position. The portable JSON tree ensemble runs without scikit-learn or pickle loading on the demo server.
+
+| Evaluation | Workbooks | Cells | Accuracy | Macro F1 |
+|---|---:|---:|---:|---:|
+| Training | 270 | 7,094 | — | — |
+| Held-out families, known layouts | 60 | 1,568 | 94.32% | 92.05% |
+| Held-out families, entirely unseen layouts | 36 | 1,068 | 89.89% | 84.23% |
+| **Combined holdout** | **96** | **2,636** | **92.53%** | **88.87%** |
+
+Accuracy is correctly classified cells divided by all held-out labelled cells. Macro F1 averages the per-role F1 scores equally. These are **synthetic role-classification metrics**, not formula accuracy, production performance or a guarantee for arbitrary workbooks. A harder layout usually requires human review. Full per-class and per-layout results: [model/metrics.json](model/metrics.json).
 
 ```bash
 pip install -r requirements-train.txt
@@ -66,32 +99,41 @@ python -m training.train
 python -m unittest discover -v
 ```
 
+The exported JSON model and independently trained scikit-learn model produced identical predictions on all 2,636 held-out cells; repeat training with fixed seeds produces the same artifact.
+
 ### Independent formula validation
 
-The validation suite independently constructs **20 synthetic workbooks** for transport, invoice, payroll, finance, inventory and other models. Each has a baseline and edited-input scenario (**40 total**). Expected values are independent Python calculations or manually derived constants: **108 passing oracle comparisons** in the initial release. API tests also upload/recalculate all 20 and cover invalid uploads, error handling, session isolation, sample files and the explanation endpoint.
+The main regression suite independently constructs **20 synthetic workbooks** for transport, invoice, payroll, finance, inventory and other models. Every workbook has a baseline and an edited-input scenario (**40 total**, **108 independent oracle output comparisons**). Expected values come from independently coded calculations or manually derived constants, not the ExcelFlow engine. Additional tests exercise workbook links, arithmetic edge cases, assistant tools, upload validation, expiration and session isolation.
+
+A separate **local-only** compatibility check examined three distinct authorized private workbooks: 2,741 saved non-error formula values and 116 preexisting errors agreed with the engine at baseline. An independent `formulas` 1.3.4 engine then evaluated seven edited-input scenarios per workbook (21 total). It agreed on 2,895 affected numeric formula values (2,712 genuinely changed), plus 72 repeated preexisting errors, with zero mismatches in those tested cases (relative tolerance 1e-8, absolute tolerance 1e-7). Source files and contents are not in this repository. Independent libraries can have their own Excel compatibility limitations; agreement is not proof of universal correctness. For example, an additional public transport-sample audit surfaced a tie-rounding discrepancy with the independent library; the audit reports it rather than hiding it.
+
+Run the optional standalone private-workbook cross-check locally (no uploads):
 
 ```bash
-python -m unittest discover -v
+pip install formulas==1.3.4
+python tools/verify_oracle.py /path/to/workbook.xlsx
 ```
 
-### AI assistant and privacy
+The script reports aggregate counts only and exits nonzero for mismatches or unverified results. It does not support external-linked files; use the linked synthetic regression tests instead.
 
-By default, the assistant gives local formula-grounded explanations with actual baseline/current results. The default is not an LLM. An optional OpenAI-compatible chat-completions endpoint can be configured via server environment variables (see .env.example). A user must opt in before selected output formulas/values and the question are sent. It never receives the full workbook, and it is not used for calculation. The external provider path requires a valid key and has not been live-tested without one.
+### Workbook agent
 
-Uploads are session-scoped and held in bounded process memory (no upload file is written to disk). They expire on access after one hour and the background cleanup removes expired entries every 30 seconds. Files are not added to version control. Restart or eviction can require re-upload. This is not a production-hardened service; public hosts can sleep and users should not upload sensitive workbooks.
+The default local assistant is a bounded intent router, not a generative model. Its explicit actions are **inspect**, **explain**, **trace**, **compare**, **what_if**, **sensitivity** and **verify**.
 
-### Deploy
+It resolves exact cell IDs or unambiguous label phrases from confirmed numeric inputs, requires a valid value, calls the formula evaluator with temporary overrides, compares outputs and shows the actual sequence of tools. Sensitivity runs five separate cases at 80%, 90%, 100%, 110% and 120% of the chosen input. Unknown inputs or missing values trigger clarification rather than guesses. Applying a preview updates only the browser's scenario state, not the Excel file.
 
-A free Render web-service configuration is included. Build command:
+The optional OpenAI-compatible LLM endpoint can be configured using server environment variables in .env.example. It only narrates verified tool output and cannot run arbitrary code or replace the calculation engine. Selected context is sent only if the user opts in. **The public release does not have an LLM key configured.** The local agent and trained model work without it.
 
-```bash
-pip install -r requirements.txt
-```
+### Privacy, safety and limits
 
-Start command:
+Private uploads are session-scoped and held in bounded RAM, not written as upload files to disk or pushed to GitHub. They expire after one hour, with background cleanup every 30 seconds. Total cached cells and graph edges are capped to avoid retaining excessive model data; older models may be evicted early. The interpreter does not evaluate arbitrary Python, external links require companion uploads, macros are rejected, archive decompression and graph evaluation are bounded, and invalid calculations fail explicitly. The pie chart blocks known mixed units and overlapping dependent values, and requires the user to confirm that chart categories represent non-overlapping parts. The optional external model requires separate opt-in.
 
-```bash
-gunicorn -w 1 --threads 4 --timeout 60 app:app
-```
+The free-hosted service is a research demo, not production-hardened; do not upload sensitive employer or personal data to the public service.
 
-Use a single worker while relying on the in-memory cache. Health endpoint: /health. Metrics endpoint: /api/metrics.
+### Deployment
+
+Build command: `pip install -r requirements.txt`
+
+Start command: `gunicorn -w 1 --threads 4 --timeout 60 app:app`
+
+Use a single worker with the in-memory model cache. Render configuration: render.yaml. Health: /health. Model report: /api/metrics. Workbook import: POST /api/upload. Scenario: POST /api/calculate/&lt;session token&gt;. Agent: POST /api/assistant/&lt;session token&gt;.
