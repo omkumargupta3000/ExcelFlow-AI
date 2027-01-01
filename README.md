@@ -177,3 +177,19 @@ not. Request buttons display real pending states, and five-scenario sensitivity
 counts completed responses rather than estimating progress. Edited values may
 be reset using a normal keyboard-accessible confirmation or by holding the reset
 trigger for 650ms and releasing inside it. No unrelated favorite feature was added.
+
+### Pull request checks and review
+
+Create a feature branch and open a pull request against `main`. GitHub Actions
+runs the **ExcelFlow checks** job for every pull request to `main` and every push
+to `main`. It checks Python and JavaScript syntax, installed dependency
+compatibility, and the full existing regression suite, including the independent
+synthetic formula-oracle comparisons, public sample workbooks and ML comparison.
+It uses no private files, deployment credentials, or external LLM keys.
+
+Use the pull request checklist and the project-specific review instructions for
+independent review (AI-assisted when available). Review findings, fix and retest
+as needed, and let the repository owner decide whether to merge. The workflow
+does not auto-approve, merge, or deploy changes. To enforce passing CI, enable
+the **ExcelFlow checks** required status check and pull-request requirement in
+the repository's main-branch protection settings.
