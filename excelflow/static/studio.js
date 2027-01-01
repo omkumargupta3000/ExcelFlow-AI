@@ -115,6 +115,9 @@ function show(page, focusHeading = false) {
     if (page === "analysis") renderAnalysis();
   }
   window.scrollTo({ top: 0, behavior: "instant" });
+  document
+    .querySelector(".app-grid")
+    ?.scrollTo({ top: 0, behavior: "instant" });
   if (focusHeading) {
     const heading = $(page)?.querySelector("h1");
     if (heading) {
@@ -123,8 +126,12 @@ function show(page, focusHeading = false) {
     }
   }
 }
+let assistantScrollTop = 0;
 function setAgentOpen(open, focus = true) {
   open = Boolean(open && state.model);
+  const scrollArea = document.querySelector(".app-grid");
+  if (open && $("agent-dock").hidden)
+    assistantScrollTop = scrollArea?.scrollTop || 0;
   $("agent-dock").hidden = !open;
   $("agent-toggle").setAttribute("aria-expanded", String(open));
   document.body.classList.toggle("assistant-open", open);
@@ -135,6 +142,8 @@ function setAgentOpen(open, focus = true) {
       $("agent-dock").scrollIntoView({ behavior: "smooth", block: "start" });
   } else {
     $("agent-toggle").focus({ preventScroll: true });
+    if (window.matchMedia("(max-width: 720px)").matches)
+      scrollArea?.scrollTo({ top: assistantScrollTop, behavior: "instant" });
   }
 }
 $("agent-toggle").onclick = () => setAgentOpen($("agent-dock").hidden);
