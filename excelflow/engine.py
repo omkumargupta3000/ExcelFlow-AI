@@ -2,8 +2,15 @@
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from math import ceil, floor, isfinite, sqrt
-from decimal import Decimal, ROUND_HALF_UP
+from math import isfinite, sqrt, pow as real_pow
+from decimal import (
+    Decimal,
+    ROUND_HALF_UP,
+    ROUND_UP,
+    ROUND_DOWN,
+    ROUND_FLOOR,
+    localcontext,
+)
 from statistics import median
 from collections import defaultdict
 import re
@@ -213,6 +220,21 @@ def fmt(v):
     return str(v)
 
 
+def significant_decimal(value):
+    """Normalize a numeric operand to Excel's 15-significant-digit precision.
+
+    Keep ordinary calculation intermediates as floats; normalize only at
+    comparison/rounding boundaries to remove binary representation artifacts.
+    """
+    value = num(value)
+    try:
+        if not isfinite(value):
+            raise FormulaError("#NUM!", "Non-finite numeric operand")
+        return Decimal(format(int(value) if isinstance(value, bool) else value, ".15g"))
+    except (ArithmeticError, ValueError, TypeError):
+        raise FormulaError("#NUM!", "Invalid numeric operand")
+
+
 def compare(a, b, op):
     a, b = scalar(a), scalar(b)
     if a is None:
@@ -229,7 +251,7 @@ def compare(a, b, op):
         and isinstance(b, (int, float))
         and not isinstance(b, bool)
     ):
-        pass
+        a, b = significant_decimal(a), significant_decimal(b)
     elif type(a) != type(b):
 
         def rank(v):
@@ -290,18 +312,46 @@ def as_range(v):
     return v if isinstance(v, Range) else Range([[v]])
 
 
-def round_excel(v, d=0):
-    d = int(num(d))
+def round_excel(v, d=0, rounding=ROUND_HALF_UP):
+    d = int(significant_decimal(d))
     if abs(d) > 100:
         raise FormulaError("#NUM!", "Unsupported rounding precision")
     try:
-        return float(
-            Decimal(str(num(v))).quantize(
-                Decimal("1").scaleb(-d), rounding=ROUND_HALF_UP
+        # Excel numbers may approach 1e308, so the default Decimal context
+        # would reject valid large values when quantizing fractional places.
+        with localcontext() as ctx:
+            ctx.prec = 430
+            rounded = significant_decimal(v).quantize(
+                Decimal("1").scaleb(-d), rounding=rounding
             )
-        )
-    except Exception:
+        result = float(rounded)
+        if not isfinite(result):
+            raise FormulaError("#NUM!", "Rounding overflow")
+        return result
+    except FormulaError:
+        raise
+    except (ArithmeticError, ValueError, TypeError):
         raise FormulaError("#NUM!", "Invalid round")
+
+
+def power_excel(base, exponent):
+    """Return only real finite power results with Excel error semantics."""
+    base, exponent = num(base), num(exponent)
+    if not isfinite(base) or not isfinite(exponent):
+        raise FormulaError("#NUM!", "Non-finite power operand")
+    if base == 0:
+        if exponent == 0:
+            raise FormulaError("#NUM!", "Zero to the power zero")
+        if exponent < 0:
+            raise FormulaError("#DIV/0!", "Zero to a negative power")
+    try:
+        # math.pow avoids complex values and giant Python integer exponentiation.
+        value = real_pow(base, exponent)
+        if not isfinite(value):
+            raise FormulaError("#NUM!", "Power overflow")
+        return value
+    except (ArithmeticError, ValueError, OverflowError):
+        raise FormulaError("#NUM!", "Power is outside the real finite domain")
 
 
 class Engine:
@@ -564,6 +614,10 @@ class Evaluation:
         self.stack.add(key)
         try:
             val = scalar(self.evaluate(self.engine.ast[key], key[0]))
+            # A formula's final blank reference displays zero in Excel. Keep
+            # actual blank cells as None internally for ISBLANK and aggregates.
+            if val is None:
+                val = 0
             if (
                 isinstance(val, (float, int))
                 and not isinstance(val, bool)
@@ -627,13 +681,7 @@ class Evaluation:
                     raise FormulaError("#DIV/0!")
                 return a / b
             if op == "^":
-                try:
-                    v = a**b
-                    if isinstance(v, complex):
-                        raise ValueError()
-                    return v
-                except (ArithmeticError, ValueError):
-                    raise FormulaError("#NUM!")
+                return power_excel(a, b)
         if typ == "func":
             return self.function(n[1], n[2], sheet)
         raise FormulaError("#UNSUPPORTED!")
@@ -778,24 +826,13 @@ class Evaluation:
         if name == "ROUND":
             return round_excel(a[0], a[1])
         if name in ("ROUNDUP", "ROUNDDOWN"):
-            x, d = num(a[0]), int(num(a[1]))
-            if abs(d) > 100:
-                raise FormulaError("#NUM!")
-            k = 10**d
-            sign = 1 if x >= 0 else -1
-            return (
-                sign
-                * (ceil(abs(x) * k) if name == "ROUNDUP" else floor(abs(x) * k))
-                / k
+            return round_excel(
+                a[0], a[1], ROUND_UP if name == "ROUNDUP" else ROUND_DOWN
             )
         if name == "INT":
-            return floor(num(a[0]))
+            return round_excel(a[0], 0, ROUND_FLOOR)
         if name == "TRUNC":
-            x, d = num(a[0]), int(num(a[1])) if len(a) > 1 else 0
-            if abs(d) > 100:
-                raise FormulaError("#NUM!")
-            k = 10**d
-            return (floor(x * k) if x >= 0 else ceil(x * k)) / k
+            return round_excel(a[0], a[1] if len(a) > 1 else 0, ROUND_DOWN)
         if name == "MOD":
             x, y = num(a[0]), num(a[1])
             if y == 0:
@@ -806,7 +843,7 @@ class Evaluation:
                 raise FormulaError("#NUM!")
             return sqrt(num(a[0]))
         if name == "POWER":
-            return num(a[0]) ** num(a[1])
+            return power_excel(a[0], a[1])
         if name == "LEN":
             return len(fmt(a[0]))
         if name == "LOWER":
@@ -956,7 +993,7 @@ class Evaluation:
             fv = num(a[3]) if len(a) > 3 else 0
             t = num(a[4]) if len(a) > 4 else 0
             if n == 0:
-                raise FormulaError("#DIV/0!")
+                raise FormulaError("#NUM!", "PMT requires nonzero periods")
             if rate == 0:
                 return -(pv + fv) / n
             v = (1 + rate) ** n
