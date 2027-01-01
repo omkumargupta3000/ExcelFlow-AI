@@ -6,6 +6,8 @@ from io import BytesIO
 from zipfile import ZipFile, BadZipFile
 import json
 import re
+from math import isclose
+from openpyxl.utils.datetime import to_excel
 
 from openpyxl import load_workbook
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
@@ -86,7 +88,7 @@ class RoleModel:
         i=max(range(len(probs)),key=probs.__getitem__)
         return self.data['classes'][i],round(probs[i]/len(trees),3)
 
-def open_safe(data):
+def open_safe(data, data_only=False):
     if len(data)>MAX_UPLOAD:raise ValueError("Workbook exceeds the 5 MB limit")
     try:
         with ZipFile(BytesIO(data)) as z:
@@ -97,7 +99,7 @@ def open_safe(data):
             if any(e.filename.lower().endswith('vbaproject.bin') for e in entries):raise ValueError("Macro-enabled workbooks are not supported")
             if any(e.filename.startswith('xl/externalLinks/') for e in entries):raise ValueError("Workbooks with external links are not supported")
     except BadZipFile as exc:raise ValueError("Invalid or encrypted Excel workbook") from exc
-    try:wb=load_workbook(BytesIO(data),data_only=False,read_only=False,keep_links=False)
+    try:wb=load_workbook(BytesIO(data),data_only=data_only,read_only=False,keep_links=False)
     except Exception as exc:raise ValueError("Unable to read this Excel workbook") from exc
     if len(wb.worksheets)>MAX_SHEETS:raise ValueError("Maximum 20 worksheets")
     if sum(len(ws._cells) for ws in wb.worksheets)>MAX_CELLS:raise ValueError("Maximum 15,000 populated or styled cells")
@@ -129,3 +131,31 @@ def inspect_engine(engine,role_model):
             'dependents':[keystr(d) for d in sorted(dependents)],'canInput':not formula and (is_numeric(cell.value) or isinstance(cell.value,(str,bool))),
             'kind':'boolean' if isinstance(cell.value,bool) else 'number' if is_numeric(cell.value) else 'text'}
     return records
+
+def compare_cached_values(data, records, epoch):
+    """Check saved Excel caches where present. They may themselves be stale."""
+    wb=open_safe(data, data_only=True)
+    summary={'matched':0,'matched_errors':0,'missing':0,'different':0,'examples':[]}
+    for record in records.values():
+        if not record['isFormula']:continue
+        cached=wb[record['sheet']][record['coordinate']].value
+        if cached is None:
+            summary['missing']+=1
+            continue
+        if isinstance(cached,(date,datetime)):cached=to_excel(cached,epoch)
+        actual=record['value']
+        if record['error']:
+            if cached==record['error']['code']:
+                summary['matched_errors']+=1
+                continue
+        else:
+            equivalent=(isclose(cached,actual,rel_tol=1e-8,abs_tol=1e-7) if is_numeric(cached) and is_numeric(actual)
+                        else type(cached)==type(actual) and cached==actual)
+            if equivalent:
+                summary['matched']+=1
+                continue
+        summary['different']+=1
+        if len(summary['examples'])<30:
+            summary['examples'].append({'cell':record['id'],'saved':value_json(cached),'computed':record['error']['code'] if record['error'] else actual})
+    wb.close()
+    return summary

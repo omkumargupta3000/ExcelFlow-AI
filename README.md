@@ -43,7 +43,7 @@ Supported subsets include arithmetic, comparisons, percentages, ranges, named ra
 
 This is not a replacement for all of Excel: VBA/macros, external workbook links, table/structured references, dynamic spill/array formulas, volatile functions, approximate lookups, circular references and unsupported date/time or other functions are not guaranteed or implemented. Excel coercion, blank/error and formatting semantics can differ. Review all workbook results against Excel before using for business decisions. .xls, .xlsm, .csv, PDF and PowerPoint are not accepted; PowerPoint does not ordinarily contain executable workbook formulas.
 
-The interpreter runs formulas as restricted syntax, not arbitrary Python code. The upload limit is 5 MB; decompression and calculation complexity are bounded. The pie chart displays user-selected non-negative numbers; select comparable quantities that represent parts of a meaningful whole.
+The interpreter runs formulas as restricted syntax, not arbitrary Python code. The upload also compares recalculated baseline values to saved Excel formula caches when available and reports mismatches and missing caches. Saved values may be stale; this is a consistency check, not a proof of equivalence. The upload limit is 5 MB; decompression and calculation complexity are bounded. The pie chart displays user-selected non-negative numbers; select comparable quantities that represent parts of a meaningful whole.
 
 ### Machine learning
 

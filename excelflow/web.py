@@ -7,7 +7,7 @@ from pathlib import Path
 import os,json,re,math,urllib.request,urllib.error
 from flask import Flask,request,jsonify,render_template,send_file,session
 from io import BytesIO
-from .model import open_safe,inspect_engine,RoleModel,keystr,value_json,OUTPUT_WORDS
+from .model import open_safe,inspect_engine,RoleModel,keystr,value_json,OUTPUT_WORDS,compare_cached_values
 from .engine import Engine,FormulaError
 
 CACHE_TTL=60*60
@@ -26,6 +26,7 @@ def cleanup():
 def store(data,name):
     engine=Engine(open_safe(data))
     records=inspect_engine(engine,ROLE_MODEL)
+    cache_check=compare_cached_values(data,records,engine.wb.epoch)
     token=uuid4().hex
     entry={'owner':session['owner'],'created':monotonic(),'engine':engine,'records':records,'name':name}
     with LOCK:
@@ -48,7 +49,7 @@ def store(data,name):
     return {'token':token,'name':name,'sheets':list(engine.sheetmap.values()),'cells':list(records.values()),
             'inputs':selected_inputs[:50],'outputs':outputs[:50],'warnings':warnings,
             'stats':{'cells':len(records),'formulas':sum(c['isFormula'] for c in records.values()),'edges':sum(len(x) for x in engine.deps.values()),'issues':len(warnings)},
-            'ml':ROLE_MODEL.info}
+            'ml':ROLE_MODEL.info,'cacheCheck':cache_check}
 
 def get_entry(token):
     with LOCK:

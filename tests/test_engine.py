@@ -1,6 +1,8 @@
 from math import isclose
 from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
+import xml.etree.ElementTree as ET
 import json,unittest
 from openpyxl import Workbook
 from .fixtures import build_cases,bytes_of
@@ -86,6 +88,24 @@ class WebTests(unittest.TestCase):
     def test_bad_uploads(self):
         for name in ['test.pptx','test.xlsx']:
             self.assertEqual(self.client.post('/api/upload',data={'file':(BytesIO(b'not a workbook'),name)}).status_code,400)
+    def test_saved_excel_baseline_check(self):
+        original=BytesIO(sample('transport')); edited=BytesIO()
+        ns={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+        with ZipFile(original) as src, ZipFile(edited,'w') as dst:
+            for info in src.infolist():
+                data=src.read(info.filename)
+                if info.filename=='xl/worksheets/sheet1.xml':
+                    root=ET.fromstring(data)
+                    for cell in root.findall('.//x:c',ns):
+                        if cell.get('r') in ('B9','B10'):
+                            cell.find('x:v',ns).text='18000' if cell.get('r')=='B9' else '1'
+                    data=ET.tostring(root,encoding='utf-8')
+                dst.writestr(info,data)
+        m=self.client.post('/api/upload',data={'file':(BytesIO(edited.getvalue()),'cached-test.xlsx')}).get_json()
+        self.assertEqual(m['cacheCheck']['matched'],1)
+        self.assertEqual(m['cacheCheck']['different'],1)
+        self.assertEqual(m['cacheCheck']['missing'],2)
+        self.assertEqual(m['cacheCheck']['examples'][0]['cell'],'Scenario!B10')
     def test_samples(self):
         for kind,outputs in [('transport',4),('loan',2),('profit',4)]:
             r=self.client.post('/api/demo/'+kind,json={});self.assertEqual(r.status_code,200)

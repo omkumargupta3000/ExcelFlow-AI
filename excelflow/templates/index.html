@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#24644d">
@@ -42,6 +43,7 @@
  </div>
  <div id="loaded" hidden>
   <div id="stats" class="stat-grid"></div>
+  <div id="cache-check" class="panel cache-check" aria-live="polite"></div>
   <div class="panel role-panel">
    <div class="panel-header"><div><h2>Cell inventory</h2><p>Suggested roles are from a trained classifier. You decide which values can change and which formulas are shown.</p></div><button id="go-calc" class="btn primary">Open calculator →</button></div>
    <div class="filters"><input id="search" placeholder="Find label, cell or sheet" aria-label="Search inventory"><select id="sheet-filter" aria-label="Filter worksheet"><option value="">All worksheets</option></select><select id="role-filter" aria-label="Filter role"><option value="">All roles</option><option value="input">Input</option><option value="constant">Constant</option><option value="intermediate">Intermediate</option><option value="output">Output</option><option value="label">Label</option></select><label class="tick"><input id="only-useful" type="checkbox"> Hide label cells</label></div>
