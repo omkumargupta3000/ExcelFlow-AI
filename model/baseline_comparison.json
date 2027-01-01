@@ -1,0 +1,526 @@
+{
+  "methodology": "Both released Random Forest and unchanged application rule fallback are evaluated on the exact same frozen, synthetic, family-disjoint holdout cells and runtime feature vectors. No fitting or holdout tuning. Known layouts use held-out business families; unseen layouts use held-out families and layout templates.",
+  "baseline_selection": "RoleModel uses the existing rule-based fallback when the model artifact is absent; this comparison intentionally loads a nonexistent artifact path in a temporary directory.",
+  "metric_definition": "Accuracy is correctly classified cells divided by all cells. Macro F1 is the arithmetic mean of the five role-specific F1 scores, calculated from their confusion matrices. Differences are based on four-decimal scores, converted to percentage points.",
+  "caveat": "Synthetic cell-role classification only; this does not measure formula accuracy or establish real-world performance.",
+  "classes": [
+    "constant",
+    "input",
+    "intermediate",
+    "label",
+    "output"
+  ],
+  "features": [
+    "formula",
+    "number",
+    "text",
+    "boolean",
+    "bold",
+    "filled",
+    "percentage",
+    "currency",
+    "dependency_count",
+    "dependent_count",
+    "has_dependencies",
+    "has_dependents",
+    "input_keyword",
+    "output_keyword",
+    "constant_keyword",
+    "text_left",
+    "text_above",
+    "top_row",
+    "left_column",
+    "unlocked"
+  ],
+  "evaluation": {
+    "known_layout_holdout": {
+      "workbooks": 60,
+      "cells": 1568,
+      "class_support": {
+        "constant": 200,
+        "input": 311,
+        "intermediate": 184,
+        "label": 732,
+        "output": 141
+      },
+      "random_forest": {
+        "correct_cells": 1479,
+        "accuracy": 0.9432,
+        "f1_macro": 0.9205,
+        "class_scores": {
+          "constant": {
+            "support": 200,
+            "precision": 0.7939914163090128,
+            "recall": 0.925,
+            "f1": 0.8545034642032333
+          },
+          "input": {
+            "support": 311,
+            "precision": 0.9581881533101045,
+            "recall": 0.8842443729903537,
+            "f1": 0.919732441471572
+          },
+          "intermediate": {
+            "support": 184,
+            "precision": 0.9593023255813954,
+            "recall": 0.8967391304347826,
+            "f1": 0.9269662921348315
+          },
+          "label": {
+            "support": 732,
+            "precision": 0.995850622406639,
+            "recall": 0.9836065573770492,
+            "f1": 0.9896907216494846
+          },
+          "output": {
+            "support": 141,
+            "precision": 0.8758169934640523,
+            "recall": 0.950354609929078,
+            "f1": 0.9115646258503401
+          }
+        },
+        "confusion_matrix": [
+          [
+            185,
+            12,
+            0,
+            3,
+            0
+          ],
+          [
+            36,
+            275,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            165,
+            0,
+            19
+          ],
+          [
+            12,
+            0,
+            0,
+            720,
+            0
+          ],
+          [
+            0,
+            0,
+            7,
+            0,
+            134
+          ]
+        ]
+      },
+      "rule_based_fallback": {
+        "correct_cells": 1316,
+        "accuracy": 0.8393,
+        "f1_macro": 0.7462,
+        "class_scores": {
+          "constant": {
+            "support": 200,
+            "precision": 0.5555555555555556,
+            "recall": 0.3,
+            "f1": 0.38961038961038963
+          },
+          "input": {
+            "support": 311,
+            "precision": 0.6881720430107527,
+            "recall": 0.8231511254019293,
+            "f1": 0.7496339677891655
+          },
+          "intermediate": {
+            "support": 184,
+            "precision": 0.7634854771784232,
+            "recall": 1.0,
+            "f1": 0.8658823529411764
+          },
+          "label": {
+            "support": 732,
+            "precision": 0.9593709043250328,
+            "recall": 1.0,
+            "f1": 0.9792642140468227
+          },
+          "output": {
+            "support": 141,
+            "precision": 1.0,
+            "recall": 0.5957446808510638,
+            "f1": 0.7466666666666667
+          }
+        },
+        "confusion_matrix": [
+          [
+            60,
+            116,
+            0,
+            24,
+            0
+          ],
+          [
+            48,
+            256,
+            0,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            184,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            732,
+            0
+          ],
+          [
+            0,
+            0,
+            57,
+            0,
+            84
+          ]
+        ]
+      },
+      "difference_percentage_points": {
+        "accuracy": 10.39,
+        "f1_macro": 17.43
+      }
+    },
+    "unseen_layout_holdout": {
+      "workbooks": 36,
+      "cells": 1068,
+      "class_support": {
+        "constant": 102,
+        "input": 270,
+        "intermediate": 84,
+        "label": 408,
+        "output": 204
+      },
+      "random_forest": {
+        "correct_cells": 960,
+        "accuracy": 0.8989,
+        "f1_macro": 0.8423,
+        "class_scores": {
+          "constant": {
+            "support": 102,
+            "precision": 0.8155339805825242,
+            "recall": 0.8235294117647058,
+            "f1": 0.8195121951219512
+          },
+          "input": {
+            "support": 270,
+            "precision": 0.9333333333333333,
+            "recall": 0.9333333333333333,
+            "f1": 0.9333333333333333
+          },
+          "intermediate": {
+            "support": 84,
+            "precision": 0.5546218487394958,
+            "recall": 0.7857142857142857,
+            "f1": 0.6502463054187192
+          },
+          "label": {
+            "support": 408,
+            "precision": 1.0,
+            "recall": 0.9975490196078431,
+            "f1": 0.9987730061349693
+          },
+          "output": {
+            "support": 204,
+            "precision": 0.893491124260355,
+            "recall": 0.7401960784313726,
+            "f1": 0.8096514745308311
+          }
+        },
+        "confusion_matrix": [
+          [
+            84,
+            18,
+            0,
+            0,
+            0
+          ],
+          [
+            18,
+            252,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            66,
+            0,
+            18
+          ],
+          [
+            1,
+            0,
+            0,
+            407,
+            0
+          ],
+          [
+            0,
+            0,
+            53,
+            0,
+            151
+          ]
+        ]
+      },
+      "rule_based_fallback": {
+        "correct_cells": 882,
+        "accuracy": 0.8258,
+        "f1_macro": 0.7,
+        "class_scores": {
+          "constant": {
+            "support": 102,
+            "precision": 0.5,
+            "recall": 0.17647058823529413,
+            "f1": 0.2608695652173913
+          },
+          "input": {
+            "support": 270,
+            "precision": 0.75,
+            "recall": 0.9333333333333333,
+            "f1": 0.8316831683168316
+          },
+          "intermediate": {
+            "support": 84,
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6666666666666666
+          },
+          "label": {
+            "support": 408,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "output": {
+            "support": 204,
+            "precision": 1.0,
+            "recall": 0.5882352941176471,
+            "f1": 0.7407407407407407
+          }
+        },
+        "confusion_matrix": [
+          [
+            18,
+            84,
+            0,
+            0,
+            0
+          ],
+          [
+            18,
+            252,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            84,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            408,
+            0
+          ],
+          [
+            0,
+            0,
+            84,
+            0,
+            120
+          ]
+        ]
+      },
+      "difference_percentage_points": {
+        "accuracy": 7.31,
+        "f1_macro": 14.23
+      }
+    },
+    "combined": {
+      "workbooks": 96,
+      "cells": 2636,
+      "class_support": {
+        "constant": 302,
+        "input": 581,
+        "intermediate": 268,
+        "label": 1140,
+        "output": 345
+      },
+      "random_forest": {
+        "correct_cells": 2439,
+        "accuracy": 0.9253,
+        "f1_macro": 0.8887,
+        "class_scores": {
+          "constant": {
+            "support": 302,
+            "precision": 0.8005952380952381,
+            "recall": 0.890728476821192,
+            "f1": 0.8432601880877743
+          },
+          "input": {
+            "support": 581,
+            "precision": 0.9461400359066428,
+            "recall": 0.9070567986230637,
+            "f1": 0.9261862917398945
+          },
+          "intermediate": {
+            "support": 268,
+            "precision": 0.7938144329896907,
+            "recall": 0.8619402985074627,
+            "f1": 0.8264758497316637
+          },
+          "label": {
+            "support": 1140,
+            "precision": 0.9973451327433628,
+            "recall": 0.9885964912280701,
+            "f1": 0.9929515418502203
+          },
+          "output": {
+            "support": 345,
+            "precision": 0.8850931677018633,
+            "recall": 0.8260869565217391,
+            "f1": 0.8545727136431784
+          }
+        },
+        "confusion_matrix": [
+          [
+            269,
+            30,
+            0,
+            3,
+            0
+          ],
+          [
+            54,
+            527,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            231,
+            0,
+            37
+          ],
+          [
+            13,
+            0,
+            0,
+            1127,
+            0
+          ],
+          [
+            0,
+            0,
+            60,
+            0,
+            285
+          ]
+        ]
+      },
+      "rule_based_fallback": {
+        "correct_cells": 2198,
+        "accuracy": 0.8338,
+        "f1_macro": 0.7319,
+        "class_scores": {
+          "constant": {
+            "support": 302,
+            "precision": 0.5416666666666666,
+            "recall": 0.2582781456953642,
+            "f1": 0.34977578475336324
+          },
+          "input": {
+            "support": 581,
+            "precision": 0.7175141242937854,
+            "recall": 0.8743545611015491,
+            "f1": 0.7882079131109387
+          },
+          "intermediate": {
+            "support": 268,
+            "precision": 0.6552567237163814,
+            "recall": 1.0,
+            "f1": 0.7917282127031019
+          },
+          "label": {
+            "support": 1140,
+            "precision": 0.9735269000853971,
+            "recall": 1.0,
+            "f1": 0.9865858935525746
+          },
+          "output": {
+            "support": 345,
+            "precision": 1.0,
+            "recall": 0.591304347826087,
+            "f1": 0.7431693989071039
+          }
+        },
+        "confusion_matrix": [
+          [
+            78,
+            200,
+            0,
+            24,
+            0
+          ],
+          [
+            66,
+            508,
+            0,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            268,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1140,
+            0
+          ],
+          [
+            0,
+            0,
+            141,
+            0,
+            204
+          ]
+        ]
+      },
+      "difference_percentage_points": {
+        "accuracy": 9.15,
+        "f1_macro": 15.68
+      }
+    }
+  }
+}
