@@ -8,6 +8,10 @@ from __future__ import annotations
 import math
 import re
 
+from .scenario_language import (
+    has_scenario_intent, parse_request, resolve_record, split_clauses,
+)
+
 TOOL_LABELS = {
     "inspect": "Inspect workbook",
     "select": "Resolve input and output cells",
@@ -16,6 +20,7 @@ TOOL_LABELS = {
     "compare": "Compare baseline and scenario",
     "sensitivity": "Run five what-if cases",
     "verify": "Inspect saved-value check",
+    "goal_seek": "Search and verify target scenarios",
 }
 ACTIONS = {"inspect", "explain", "trace", "compare", "what_if", "sensitivity", "verify"}
 SUGGESTIONS = [
@@ -106,10 +111,7 @@ def infer_intent(question):
     q = question.lower()
     if re.search(r"\b(sensitiv\w*|impact range|five scenarios)\b", q):
         return "sensitivity"
-    if re.search(
-        r"\b(what if|what-if|increase|decrease|change .* to|set .* to|raise|reduce)\b",
-        q,
-    ):
+    if has_scenario_intent(q):
         return "what_if"
     if re.search(r"\b(verify|validate|saved|cached|accuracy|error|issues?)\b", q):
         return "verify"
@@ -188,6 +190,144 @@ def _result(mode, answer, steps, **extras):
     }
 
 
+def scenario_lines(out, prior_rows):
+    prior = {r["id"]: r for r in prior_rows}
+    lines = []
+    for r in out:
+        b = prior[r["id"]]
+        a = b["value"] if not b["error"] else b["error"]["code"]
+        c = r["value"] if not r["error"] else r["error"]["code"]
+        change = (
+            f" (change {render_value(c-a)})"
+            if isinstance(a, (int, float)) and not isinstance(a, bool)
+            and isinstance(c, (int, float)) and not isinstance(c, bool)
+            else ""
+        )
+        lines.append(
+            f"{r['label']}: {render_value(a)} → {render_value(c)}{change}."
+            + warning_text(r)
+        )
+    return lines
+
+
+def natural_scenario(e, question, records, allowed, raw, ids, before, steps, step, calculate):
+    # Explicit "by changing [input]" constrains the goal search rather than
+    # supplying an assumed value. Everything else must be explicitly stated.
+    modifier = re.search(r"\bby\s+(?:changing|adjusting|varying|altering)\s+(.+?)\s*\??$", question, re.I)
+    requested = None
+    if modifier:
+        matches = resolve_record(modifier.group(1), [
+            r for r in records.values() if r["id"] in allowed and r["canInput"] and r["kind"] == "number"
+        ])
+        if len(matches) != 1:
+            return _result("local", "I could not uniquely identify the input to adjust. Please name a confirmed workbook input.", steps, needsInput=True)
+        requested = matches[0]["id"]
+        question = question[:modifier.start()].strip()
+    # Include named intermediate formula cells even if they are not yet in
+    # the selected results; recompute them with the current overrides first.
+    clauses = split_clauses(question)
+    if len(clauses) > 8:
+        return _result("local", "Use up to eight changes in a single question. No values were changed.", steps)
+    actual = {r["id"]: r for r in before}
+    formula_choices = [r for r in records.values() if r["isFormula"]]
+    wanted = []
+    for clause in clauses:
+        for match in resolve_record(clause, formula_choices):
+            if match["id"] not in actual and match["id"] not in wanted:
+                wanted.append(match["id"])
+    if wanted:
+        for r in calculate(e, {"outputs": wanted[:10], "overrides": raw}):
+            actual[r["id"]] = r
+    output_values = {rid: (None if r["error"] or r["warnings"] else r["value"])
+                     for rid, r in actual.items()}
+    parsed = parse_request(question, records, set(allowed), raw, output_values)
+    changes, goals, labels = parsed["changes"], parsed["goals"], parsed["labels"]
+    if parsed["issues"]:
+        # No partial assumptions are applied if even one clause is ambiguous.
+        extras = {}
+        if parsed["clauseCount"] == 1 and not changes and not goals:
+            extras["needsValue" if parsed["needsValue"] else "needsInput"] = True
+        return _result("local",
+            "I could not safely resolve the whole request, so no values were changed.\n\n"
+            + "\n".join(parsed["issues"])
+            + "\n\nUse a workbook label with 'to 100' or 'increase by 10%'; you can join several changes with 'and'.",
+            steps, **extras)
+    if not changes and not goals:
+        return _result("local", "Name at least one confirmed input change or calculated result target.", steps, needsInput=True)
+    if requested and not goals:
+        return _result("local", "Name a calculated result and target value to search for.", steps)
+    descriptions = [
+        f"{labels[rid][0]}: {render_value(labels[rid][1])} → {render_value(value)}"
+        for rid, value in changes.items()
+    ]
+    if goals:
+        from .goalseek import solve_goal
+        target_id, desired = next(iter(goals.items()))
+        target = records[target_id]
+        if requested in changes:
+            return _result("local", "That input already has a specified value; choose a different input to adjust toward the target.", steps)
+        if target_id not in actual:
+            return _result("local", "The target formula has not been evaluated. Choose a valid calculated result.", steps)
+        fixed = {**raw, **changes}
+        remaining = [rid for rid in allowed if rid not in changes]
+        current_target = actual[target_id]
+        step("select", f"Recognized {target['label']} ({target_id}) as a calculated result, not an editable input.")
+        step("trace", "Followed its dependency graph to identify confirmed numeric source inputs.")
+        solved = solve_goal(e, records, target_id, desired, remaining, fixed, calculate, requested_input=requested)
+        step("goal_seek", f"Evaluated {solved['evaluations']} formula-engine cases across {solved['considered']} candidate input(s).")
+        summary = (
+            f"{target['label']} ({target_id}) is calculated with {target['formula']}. "
+            f"Current value: {render_value(current_target['value'])}; requested target: {render_value(desired)}."
+        )
+        if descriptions:
+            summary += "\n\nSpecified changes held fixed: " + "; ".join(descriptions) + "."
+        if "ROUND" in str(target["formula"]).upper():
+            summary += " The target is based on the formula's rounded result; several slightly different input values can produce the same displayed value."
+        summary += "\n\n" + solved["message"] + "\n" + solved["limits"]
+        options = []
+        if changes and solved["status"] == "found" and not solved["options"] and solved["current_actual"] is not None and math.isclose(solved["current_actual"], desired, abs_tol=solved["tolerance"], rel_tol=0):
+            after = calculate(e, {"outputs": list(dict.fromkeys([*ids, target_id])), "overrides": fixed})
+            summary += "\n\nThe changes you specified already achieve the target. Preview below; no workbook was changed."
+            return _result("local", summary, steps, proposedOverride=changes, results=after)
+        for option in solved["options"]:
+            proposed = {**changes, **option["overrides"]}
+            proposed_outputs = list(dict.fromkeys([*ids, target_id]))
+            out = calculate(e, {"outputs": proposed_outputs, "overrides": {**raw, **proposed}})
+            match = next(r for r in out if r["id"] == target_id)
+            if match["error"] or match["warnings"] or not math.isclose(match["value"], desired, abs_tol=solved["tolerance"], rel_tol=0):
+                continue
+            options.append({
+                "input": option["input"], "label": option["label"],
+                "current": option["current"], "value": option["new"],
+                "actual": match["value"], "desired": desired,
+                "proposedOverride": proposed,
+                "results": out, "range": option["range"],
+            })
+        if options:
+            summary += "\n\nEach alternative changes only the named input (plus any changes you specified), with every other current assumption held constant. These are independently verified alternatives, not a unique required answer."
+            for i, option in enumerate(options, 1):
+                summary += (
+                    f"\n{i}. {option['label']}: {render_value(option['current'])} → {format(option['value'], '.15g')}; "
+                    f"{target['label']} = {render_value(option['actual'])}."
+                )
+            summary += "\n\nSelect an alternative below to preview it, then apply only if you choose."
+        elif solved["status"] == "found":
+            summary += "\n\nNo alternative survived final verification. No scenario was changed."
+        return _result("local", summary, steps, goalOptions=options,
+                       goalTarget={"id": target_id, "label": target["label"], "desired": desired},
+                       results=[current_target])
+    step("select", f"Resolved {len(changes)} confirmed numeric input(s): " + "; ".join(descriptions))
+    out = calculate(e, {"outputs": ids, "overrides": {**raw, **changes}})
+    step("calculate", f"Recomputed {len(out)} output(s) using all proposed changes together.")
+    step("compare", "Compared the scenario to current inputs; no workbook was changed.")
+    return _result(
+        "local", "Scenario: " + "; ".join(descriptions) + ".\n\n"
+        + "\n".join(scenario_lines(out, before))
+        + "\n\nThe original workbook and active scenario are unchanged until you apply this result.",
+        steps, proposedOverride=changes, results=out,
+    )
+
+
 def run_agent(e, payload, calculate):
     records = e["records"]
     query = payload.get("question", "")
@@ -199,7 +339,7 @@ def run_agent(e, payload, calculate):
     if not intent:
         return _result(
             "local",
-            "I can inspect workbooks, explain formulas, trace dependencies, compare scenarios, run what-if calculations, and check saved values. Choose an action or specify a cell and a new value.",
+            "I can inspect workbooks, explain formulas, trace dependencies, compare scenarios, change several inputs at once, find ways to reach a calculated result, and check saved values. Name a workbook cell and an explicit change or target.",
             [],
         )
     steps = []
@@ -281,6 +421,8 @@ def run_agent(e, payload, calculate):
     if not isinstance(allowed, list) or len(allowed) > 250:
         raise ValueError("Invalid confirmed inputs")
     input_id = payload.get("input")
+    if intent == "what_if" and query and not input_id and payload.get("value") is None:
+        return natural_scenario(e, query, records, allowed, raw, ids, before, steps, step, calculate)
     record = (
         records.get(input_id)
         if input_id

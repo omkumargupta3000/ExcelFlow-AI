@@ -12,7 +12,7 @@ The public demo uses a free server and may need a minute to wake. Please use inv
 2. Use **Check cells** to review and correct suggested roles, editable inputs and displayed results. Low-confidence suggestions say “Please check”, not a fabricated guarantee.
 3. Edit an input; the calculator recalculates after a 300 ms debounce. A blank or invalid numeric draft is not silently converted to zero. Last valid results are labelled stale, and scenario tools and exports are blocked until valid inputs return.
 4. Follow **Formulas** to understand the calculation, and **Charts** for sensitivity/composition. Each result retains its actual workbook reference.
-5. Open **Ask assistant** in the bottom-right. Its local calculation tools use three examples based on actual workbook labels. For example, on the transport sample, ask “What if diesel price increases by 10%?” Preview the calculation and apply it only if you choose.
+5. Open **Ask assistant** in the bottom-right. Its local calculation tools use three examples based on actual workbook labels. For example, on the transport sample, ask “What if diesel price increases to 100 and mileage changes to 4?” or “What if cost per kilometer increases to 60?” The former calculates two simultaneous input changes; the latter searches for verified one-input alternatives to reach a formula result. Preview an alternative and apply it only if you choose.
 6. Export results to CSV. The original workbook remains unchanged.
 
 The interface uses plain HTML/CSS/JavaScript served by Flask, local SVG icons and no CDN. Its four workflow tabs appear only after upload. Desktop uses a two-column calculator and a separate assistant panel; mobile stacks the panels and reserves a separate assistant control row. Tested at 360 px and 390 px with no document-level horizontal scrolling; large formula graphs have their own intentional scroll area.
@@ -49,7 +49,7 @@ Open http://127.0.0.1:8800.
                         |-> calculator, formula map, scenario charts
                         |-> bounded assistant intent router
                             |-> inspect / trace / verify / calculate / compare
-                            |-> what-if / sensitivity tools
+                            |-> multi-input what-if / goal seek / sensitivity tools
                             |-> optional external LLM narration
 ```
 
@@ -145,7 +145,11 @@ The script reports aggregate counts only and exits nonzero for mismatches or unv
 
 The default local assistant is a bounded intent router, not a generative model. Its explicit actions are **inspect**, **explain**, **trace**, **compare**, **what_if**, **sensitivity** and **verify**.
 
-It resolves exact cell IDs or unambiguous label phrases from confirmed numeric inputs, requires a valid value, calls the formula evaluator with temporary overrides, compares outputs and shows the actual sequence of tools. Sensitivity runs five separate cases at 80%, 90%, 100%, 110% and 120% of the chosen input. Unknown inputs or missing values trigger clarification rather than guesses. Applying a preview updates only the browser's scenario state, not the Excel file.
+The local language parser resolves exact cell IDs or unambiguous workbook label phrases, including km/kilometre/kilometer aliases. Natural what-if questions support up to eight explicit clauses with absolute or relative changes; e.g., “set diesel price to 100 and mileage to 4” produces ₹46,785 operating cost and ₹46.79/km on the original synthetic transport sample. Every confirmed change is passed to the formula evaluator together. A missing, conflicting, or ambiguous clause prevents a partial scenario. Sensitivity runs five separate cases at 80%, 90%, 100%, 110% and 120% of one chosen input.
+
+A calculated output cannot be directly assigned. If you ask to reach ₹60/km, the assistant identifies the actual output formula, traces its upstream dependencies, and searches confirmed numeric inputs one at a time while holding every other current assumption fixed. You can constrain the search with “by changing diesel price”, or state multiple fixed changes and a single desired output. It probes a bounded sign-preserving input range (1/100 to 100 times current magnitude; zero inputs from 0 to 1,000), refines promising brackets, and verifies candidate values with the formula evaluator. It searches at most six candidates, 42 probes per input, 256 total formula evaluations, and a six-second search-start budget. Unsupported, errored or incomplete output values block goal seeking. Discontinuities are not accepted unless the evaluator actually reaches the target within the stated tolerance (max of 1e-9 absolute or 1e-9 × target magnitude). Rounded outputs can have multiple valid inputs. These are mathematical alternatives, not a uniquely required solution or real-world recommendation; no returned scenario is applied automatically. Choose one verified option to preview its results and then explicitly select Apply scenario. The browser scenario changes, never the source workbook.
+
+A bounded deterministic parser is not a general conversational language model; unusual wording, multiple simultaneous output targets, optimization across multiple adjustable inputs, and inputs outside the declared search domain are not supported. A failed search does not prove that a target is impossible.
 
 The optional OpenAI-compatible LLM endpoint can be configured using server environment variables in .env.example. It only narrates verified tool output and cannot run arbitrary code or replace the calculation engine. Selected context is sent only if the user opts in. **The public release does not have an LLM key configured.** The local agent and trained model work without it.
 

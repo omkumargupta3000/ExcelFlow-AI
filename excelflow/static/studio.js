@@ -1642,17 +1642,91 @@ function renderAgentExamples(inputs, outputs) {
       add("Trace " + output.label, () =>
         runAssistant("trace", false, { target: output.id }),
       );
-    if (input)
+    if (input && typeof output.value === "number" && Number.isFinite(output.value)) {
+      const goal = Number((output.value === 0 ? 100 : output.value * 1.2).toPrecision(6));
+      add("Find a way to reach " + output.label + " = " + goal, () => {
+        $("question").value = "How can I change " + output.label + " to " + goal + "?";
+        runAssistant();
+      });
+    } else if (input) {
       add("Sensitivity of " + output.label + " to " + input.label, () => {
         showScenarioControls("sensitivity", input.id, output.id);
         runAssistant("sensitivity", true);
       });
-    else add("Check saved Excel values", () => runAssistant("verify"));
+    } else add("Check saved Excel values", () => runAssistant("verify"));
   } else {
     add("Inspect workbook", () => runAssistant("inspect"));
     add("Check saved Excel values", () => runAssistant("verify"));
     add("Choose a result to explain", () => show("workspace"));
   }
+}
+function setAgentProposal(changes, token, ticket) {
+  const entries = Object.entries(changes || {});
+  if (
+    entries.length &&
+    entries.every(
+      ([id, v]) =>
+        state.inputs.has(id) &&
+        state.records.get(id)?.kind === "number" &&
+        typeof v === "number" &&
+        Number.isFinite(v),
+    )
+  ) {
+    proposedAgentOverride = { changes: Object.fromEntries(entries), token, ticket };
+    $("agent-apply").hidden = false;
+    return true;
+  }
+  return false;
+}
+function renderGoalOptions(root, result, token, ticket, active) {
+  const options = result.goalOptions || [];
+  if (!options.length) return;
+  const panel = el("div", "goal-options");
+  panel.append(el("h3", "", "Verified alternatives"), el("p", "", "Select one to preview all results. Nothing changes until you apply it."));
+  const choiceList = el("div", "goal-choice-list");
+  const preview = el("div", "goal-preview");
+  preview.hidden = true;
+  const buttons = [];
+  const precision = (v) => typeof v === "number" && Number.isFinite(v)
+    ? new Intl.NumberFormat("en-IN", {maximumSignificantDigits: 15}).format(v)
+    : String(v);
+  for (const option of options) {
+    const button = el("button", "goal-choice");
+    button.type = "button";
+    button.setAttribute("aria-pressed", "false");
+    button.append(
+      el("strong", "", option.label),
+      el("span", "", precision(option.current) + " → " + precision(option.value)),
+      el("small", "", (result.goalTarget?.label || "Result") + " = " + precision(option.actual)),
+    );
+    button.addEventListener("click", () => {
+      if (!active() || !setAgentProposal(option.proposedOverride, token, ticket)) return;
+      buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      preview.replaceChildren(el("h4", "", "Selected scenario"));
+      for (const [id, value] of Object.entries(option.proposedOverride)) {
+        const record = state.records.get(id);
+        preview.append(el("p", "goal-input-change", (record?.label || id) + ": " + precision(value)));
+      }
+      const details = el("div", "goal-preview-results");
+      for (const r of option.results || []) {
+        const row = el("div", "goal-preview-row");
+        row.append(
+          el("span", "", r.label),
+          el("strong", "", r.error ? r.error.code : fmt(r.value, r.format)),
+        );
+        if (r.warnings?.length) {
+          row.append(el("small", "result-warning", r.warnings.map(w => w.message).join("; ")));
+        }
+        details.append(row);
+      }
+      preview.append(details);
+      preview.hidden = false;
+    });
+    buttons.push(button);
+    choiceList.append(button);
+  }
+  panel.append(choiceList, preview);
+  root.append(panel);
 }
 async function runAssistant(
   action = null,
@@ -1737,26 +1811,10 @@ async function runAssistant(
         req.target,
         false,
       );
-    if (result.proposedOverride) {
-      const entries = Object.entries(result.proposedOverride);
-      if (
-        entries.length &&
-        entries.every(
-          ([id, v]) =>
-            state.inputs.has(id) &&
-            state.records.get(id)?.kind === "number" &&
-            typeof v === "number" &&
-            Number.isFinite(v),
-        )
-      ) {
-        proposedAgentOverride = {
-          changes: Object.fromEntries(entries),
-          token,
-          ticket,
-        };
-        $("agent-apply").hidden = false;
-      }
-    }
+    if (result.proposedOverride)
+      setAgentProposal(result.proposedOverride, token, ticket);
+    renderGoalOptions(output, result, token, ticket, active);
+
   } catch (err) {
     if (active() && !expireModel(err)) output.textContent = err.message;
   }
