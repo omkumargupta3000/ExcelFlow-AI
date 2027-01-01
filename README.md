@@ -166,3 +166,14 @@ Build command: `pip install -r requirements.txt`
 Start command: `gunicorn -w 1 --threads 4 --timeout 60 app:app`
 
 Use a single worker with the in-memory model cache and process-local rate limiter. Set EXCELFLOW_PRODUCTION=true on production HTTPS hosts (Render also supplies RENDER=true). Render configuration: render.yaml. Health: /health. Model report: /api/metrics. Workbook upload: POST /api/upload. Scenario: POST /api/calculate/&lt;session token&gt;. Agent: POST /api/assistant/&lt;session token&gt;.
+
+### Frontend micro-interactions
+
+A local CSS/JavaScript motion layer expands cell search, hands off from a workbook
+skeleton to the calculator, glides the active tab highlight, responds to checkbox
+changes, and opens anchored assistant and reset panels. Fine mouse pointers get
+a subtle magnetic upload button and icon tilt; touch and reduced-motion users do
+not. Request buttons display real pending states, and five-scenario sensitivity
+counts completed responses rather than estimating progress. Edited values may
+be reset using a normal keyboard-accessible confirmation or by holding the reset
+trigger for 650ms and releasing inside it. No unrelated favorite feature was added.

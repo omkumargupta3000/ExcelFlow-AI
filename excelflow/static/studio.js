@@ -1,3 +1,5 @@
+import { initTabGlide, initUploadMotion, initHoldShortcut, setButtonBusy, clearButtonBusy, pulseCheck } from "./motion.js";
+
 const $ = (id) => document.getElementById(id);
 const state = {
   model: null,
@@ -21,6 +23,9 @@ const state = {
   companionFiles: [],
   demoName: null,
 };
+const positionTabGlider = initTabGlide();
+initUploadMotion($("dropzone"), $("browse"));
+document.addEventListener("change", pulseCheck);
 let activeAgentAction = "what_if";
 let proposedAgentOverride = null;
 const ROLE_NAMES = {
@@ -106,6 +111,8 @@ function show(page, focusHeading = false) {
     if (e.dataset.page === page) e.setAttribute("aria-current", "page");
     else e.removeAttribute("aria-current");
   });
+  positionTabGlider();
+  if (page !== "calculator") setResetOpen(false, false);
   if (state.model) {
     if (page === "calculator") {
       renderInputs();
@@ -139,7 +146,7 @@ function setAgentOpen(open, focus = true) {
   if (open) {
     $("question").focus({ preventScroll: true });
     if (window.matchMedia("(max-width: 980px)").matches)
-      $("agent-dock").scrollIntoView({ behavior: "smooth", block: "start" });
+      $("agent-dock").scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
   } else {
     $("agent-toggle").focus({ preventScroll: true });
     if (window.matchMedia("(max-width: 720px)").matches)
@@ -163,8 +170,9 @@ document.querySelectorAll(".nav-item").forEach((b) =>
 function syncActions() {
   const blocked = !state.model || state.stale || state.expired || state.loading;
   $("download").disabled = blocked || !state.results.length;
-  $("run-sensitivity").disabled = blocked;
-  $("agent-run").disabled = blocked;
+  $("run-sensitivity").disabled = blocked || $("run-sensitivity").classList.contains("button-busy");
+  $("agent-run").disabled = blocked || $("agent-run").classList.contains("button-busy");
+  $("ask-assistant").disabled = blocked || $("ask-assistant").classList.contains("button-busy");
   $("confirm-pie").disabled = blocked;
   $("outputs").classList.toggle("stale-results", state.stale);
   $("comparison").classList.toggle("stale-results", state.stale);
@@ -189,6 +197,9 @@ function markStale(reason) {
 function clearScenarioMessages() {
   state.agentTicket++;
   state.sensitivityTicket++;
+  clearButtonBusy($("run-sensitivity"));
+  clearButtonBusy($("agent-run"));
+  clearButtonBusy($("ask-assistant"));
   proposedAgentOverride = null;
   $("agent-apply").hidden = true;
   $("assistant-answer").hidden = true;
@@ -198,6 +209,7 @@ function invalidateScenario(reason) {
   clearTimeout(state.debounce);
   state.debounce = null;
   state.request++;
+  clearButtonBusy($("recalculate"));
   clearScenarioMessages();
   markStale(reason);
 }
@@ -270,6 +282,9 @@ function setModel(m, source = {}) {
   state.demoName = source.demo || null;
   state.expired = false;
   state.loading = false;
+  clearButtonBusy($("recalculate"));
+  setWorkbookBusy(false);
+  setResetOpen(false, false);
   state.stale = false;
   $("expired-state").hidden = true;
   $("confirm-pie").checked = false;
@@ -356,6 +371,11 @@ function setModel(m, source = {}) {
     ? "Machine learning suggests cell roles. Formulas determine results."
     : "Formula-based calculation. No macro execution.";
   show("calculator");
+  const layout = document.querySelector(".calc-layout");
+  layout.classList.remove("workbook-enter");
+  requestAnimationFrame(() => {
+    if (state.model === m) layout.classList.add("workbook-enter");
+  });
   syncActions();
   notify(
     warnings.length
@@ -364,9 +384,23 @@ function setModel(m, source = {}) {
   );
   if (state.drafts.size) scheduleCalculation(0);
 }
+function setWorkbookBusy(busy) {
+  $("upload-skeleton").hidden = !busy;
+  if (busy) {
+    $("dropzone").setAttribute("aria-busy", "true");
+    setButtonBusy($("browse"), "Opening workbook…");
+    setButtonBusy($("top-upload"), "Opening workbook…");
+  } else {
+    $("dropzone").removeAttribute("aria-busy");
+    clearButtonBusy($("browse"));
+    clearButtonBusy($("top-upload"));
+  }
+}
 function beginLoad(message) {
   const ticket = ++state.uploadTicket;
   state.loading = true;
+  setWorkbookBusy(true);
+  setResetOpen(false, false);
   invalidateScenario("Opening workbook. Last displayed results are stale.");
   notify(message);
   return ticket;
@@ -378,6 +412,7 @@ function discardUnusedModel(m) {
 function loadFailed(ticket, error) {
   if (ticket !== state.uploadTicket) return;
   state.loading = false;
+  setWorkbookBusy(false);
   notify(error.message, true);
   if (state.model && !state.expired) scheduleCalculation(0);
   else syncActions();
@@ -816,6 +851,7 @@ async function calculate(ticket, model, values) {
   )
     return;
   markStale("Recalculating. Last valid results are stale.");
+  setButtonBusy($("recalculate"), "Recalculating…");
   try {
     const r = await post(
       "/api/calculate/" + model.token,
@@ -844,6 +880,8 @@ async function calculate(ticket, model, values) {
       markStale("Calculation unavailable. Last valid results are stale.");
       notify(e.message, true);
     }
+  } finally {
+    if (ticket === state.request && model === state.model) clearButtonBusy($("recalculate"));
   }
 }
 function draftChanged(e) {
@@ -859,13 +897,38 @@ $("input-form").addEventListener("submit", (e) => {
   e.preventDefault();
   scheduleCalculation(0);
 });
-$("reset-values").onclick = () => {
+function setResetOpen(open, focus = true) {
+  $("reset-confirmation").hidden = !open;
+  $("reset-values").setAttribute("aria-expanded", String(open));
+  if (focus) (open ? $("cancel-reset") : $("reset-values")).focus({ preventScroll: true });
+}
+function resetValues() {
+  setResetOpen(false, !$("reset-confirmation").hidden);
   state.drafts.clear();
   state.validation.clear();
   state.overrides = {};
   renderInputs();
   scheduleCalculation(0);
-};
+}
+const hasEditedValues = () => state.drafts.size > 0 || Object.keys(state.overrides).length > 0;
+initHoldShortcut($("reset-values"),
+  () => hasEditedValues() && !state.loading && !state.expired,
+  () => {
+    if (state.loading || state.expired) return;
+    if (!hasEditedValues()) return resetValues();
+    setResetOpen($("reset-confirmation").hidden);
+  },
+  resetValues,
+);
+$("cancel-reset").onclick = () => setResetOpen(false);
+$("confirm-reset").onclick = resetValues;
+$("reset-confirmation").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") setResetOpen(false);
+});
+document.addEventListener("click", (event) => {
+  if (!$("reset-confirmation").hidden && !event.target.closest(".reset-control"))
+    setResetOpen(false, false);
+});
 function renderOutputs() {
   const root = $("outputs"),
     comp = $("comparison");
@@ -1427,6 +1490,7 @@ function drawPie() {
 }
 function sensitivitySelectionChanged() {
   state.sensitivityTicket++;
+  clearButtonBusy($("run-sensitivity"));
   $("sensitivity-chart").replaceChildren();
   syncActions();
 }
@@ -1459,6 +1523,7 @@ $("run-sensitivity").onclick = async () => {
     !state.expired &&
     !state.loading;
   btn.disabled = true;
+  setButtonBusy(btn, "Completed 0 of 5", 0);
   $("sensitivity-chart").replaceChildren(
     el("p", "footnote", "Calculating five scenarios…"),
   );
@@ -1487,6 +1552,7 @@ $("run-sensitivity").onclick = async () => {
           "Sensitivity output is not numeric or contains a formula error.",
         );
       samples.push([val, r.outputs[0].value]);
+      setButtonBusy(btn, "Completed " + samples.length + " of 5", samples.length * 20);
     }
     if (active()) {
       drawSensitivity(samples, c, outputRecord);
@@ -1498,7 +1564,10 @@ $("run-sensitivity").onclick = async () => {
       notify(e.message, true);
     }
   } finally {
-    if (active()) btn.disabled = false;
+    if (active()) {
+      clearButtonBusy(btn);
+      btn.disabled = false;
+    }
   }
 };
 function drawSensitivity(samples, i, o) {
@@ -1595,6 +1664,9 @@ api("/health")
   .catch(() => {});
 function cancelAgentAction(clearAnswer = true) {
   state.agentTicket++;
+  clearButtonBusy($("agent-run"));
+  clearButtonBusy($("ask-assistant"));
+  syncActions();
   proposedAgentOverride = null;
   $("agent-apply").hidden = true;
   if (clearAnswer) {
@@ -1778,9 +1850,14 @@ async function runAssistant(
     !state.stale &&
     !state.expired &&
     !state.loading;
+  const busyButton = $(fromControls ? "agent-run" : "ask-assistant");
+  setButtonBusy(busyButton, "Calculating…");
+  busyButton.disabled = true;
   try {
     const result = await post("/api/assistant/" + token, req);
     if (!active()) return;
+    clearButtonBusy(busyButton);
+    syncActions();
     output.replaceChildren(
       el(
         "strong",
@@ -1817,6 +1894,11 @@ async function runAssistant(
 
   } catch (err) {
     if (active() && !expireModel(err)) output.textContent = err.message;
+  } finally {
+    if (active()) {
+      clearButtonBusy(busyButton);
+      syncActions();
+    }
   }
 }
 document.querySelectorAll("[data-agent]").forEach((b) =>

@@ -61,3 +61,32 @@ class FrontendContractTests(TestCase):
         self.assertNotRegex(js, r"\beval\s*\(")
         self.assertNotRegex(js, r"\bnew\s+Function\s*\(")
         self.assertNotIn(".innerHTML", js)
+
+    def test_microinteraction_controls_preserve_native_semantics(self):
+        doc = ElementAudit()
+        doc.feed(create_app().test_client().get("/").get_data(as_text=True))
+        self.assertEqual(doc.ids["tab-glider"][1]["aria-hidden"], "true")
+        self.assertIn("hidden", doc.ids["upload-skeleton"][1])
+        self.assertEqual(doc.ids["search"][1]["type"], "search")
+        trigger = doc.ids["reset-values"][1]
+        self.assertEqual(trigger["aria-controls"], "reset-confirmation")
+        self.assertEqual(trigger["aria-expanded"], "false")
+        self.assertIn("hidden", doc.ids["reset-confirmation"][1])
+        self.assertEqual(doc.ids["confirm-reset"][0], "button")
+        self.assertEqual(doc.ids["cancel-reset"][0], "button")
+        self.assertEqual(doc.ids["recalculate"][1]["type"], "submit")
+        self.assertEqual(doc.ids["ask-assistant"][1]["type"], "submit")
+
+    def test_motion_code_is_local_and_reduced_motion_respected(self):
+        static = Path(__file__).resolve().parents[1] / "excelflow" / "static"
+        js = (static / "studio.js").read_text()
+        motion = (static / "motion.js").read_text()
+        css = (static / "studio.css").read_text()
+        self.assertIn('from "./motion.js"', js)
+        for source in (js, motion):
+            self.assertNotRegex(source, r"\beval\s*\(")
+            self.assertNotIn(".innerHTML", source)
+        self.assertIn('prefers-reduced-motion: reduce', css)
+        self.assertIn('prefers-reduced-motion: reduce', motion)
+        self.assertIn('(hover: hover) and (pointer: fine)', motion)
+        self.assertIn('samples.length * 20', js)

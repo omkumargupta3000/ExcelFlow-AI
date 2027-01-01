@@ -36,6 +36,7 @@
 
   <nav id="nav" class="tabs" aria-label="Workbook tools" hidden>
     <div class="tabs-inner">
+      <span id="tab-glider" class="tab-glider" aria-hidden="true"></span>
       <button class="nav-item tab-calculator" data-page="calculator"><svg class="icon" aria-hidden="true"><use href="#i-calculator"/></svg>Calculator</button>
       <button class="nav-item tab-analysis" data-page="analysis"><svg class="icon" aria-hidden="true"><use href="#i-charts"/></svg>Charts</button>
       <button class="nav-item tab-graph" data-page="graph"><svg class="icon" aria-hidden="true"><use href="#i-formulas"/></svg>Formulas</button>
@@ -62,6 +63,7 @@
           <div class="upload-zone" id="dropzone">
             <span class="upload-icon"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg></span>
             <button class="btn primary upload-button" id="browse">Upload Excel file</button>
+            <div id="upload-skeleton" class="upload-skeleton" hidden aria-hidden="true"><span></span><span></span><span></span></div>
             <p>or drag and drop an Excel file here</p>
             <small>.xlsx only · Up to 5 MB, including linked files</small>
           </div>
@@ -81,10 +83,10 @@
       </section>
 
       <section id="calculator" class="page">
-        <div class="heading-row"><div><h1>Calculator</h1><p class="intro">Change the values below to update your results.</p></div><button class="btn secondary" id="reset-values">Reset values</button></div>
+        <div class="heading-row"><div><h1>Calculator</h1><p class="intro">Change the values below to update your results.</p></div><div class="reset-control"><button class="btn secondary" id="reset-values" title="Click to review or hold to reset" aria-controls="reset-confirmation" aria-expanded="false" aria-describedby="reset-shortcut">Reset values</button><span id="reset-shortcut" class="sr-only">Press to review or hold to reset your edited values.</span><div class="reset-confirmation" id="reset-confirmation" hidden><p>Restore all edited inputs to their original values?</p><div><button type="button" class="btn secondary" id="cancel-reset">Cancel</button><button type="button" class="btn calc-btn" id="confirm-reset">Reset</button></div></div></div></div>
         <div class="empty-state" data-empty>Upload an Excel file to use the calculator.</div>
         <div class="calc-layout" data-ready hidden>
-          <section class="panel input-panel"><div class="panel-header"><div><h2>Inputs</h2><p>Values from the workbook that you can edit.</p></div></div><form id="input-form"><div id="inputs"></div><button class="btn calc-btn wide" type="submit">Recalculate</button></form></section>
+          <section class="panel input-panel"><div class="panel-header"><div><h2>Inputs</h2><p>Values from the workbook that you can edit.</p></div></div><form id="input-form"><div id="inputs"></div><button id="recalculate" class="btn calc-btn wide" type="submit">Recalculate</button></form></section>
           <section class="results"><div class="result-head"><h2>Results</h2><span id="run-status" aria-live="polite">Original values</span></div><div class="output-grid" id="outputs"></div><div class="panel"><div class="panel-header"><div><h2>Original and current values</h2><p>Each output uses its own scale and unit.</p></div></div><div id="comparison"></div></div></section>
         </div>
       </section>
@@ -111,7 +113,7 @@
           <div id="cache-check" class="panel cache-check" aria-live="polite"></div>
           <section class="panel role-panel">
             <div class="panel-header"><div><h2>Cell roles</h2><p>A trained classifier suggests roles; you can correct any suggestion.</p></div></div>
-            <div class="filters"><input id="search" placeholder="Find label, cell or sheet" aria-label="Search cells"><select id="sheet-filter" aria-label="Filter worksheet"><option value="">All worksheets</option></select><select id="role-filter" aria-label="Filter role"><option value="">All roles</option><option value="input">Editable input</option><option value="constant">Fixed value</option><option value="intermediate">Working step</option><option value="output">Result</option><option value="label">Label</option></select><label class="tick"><input id="only-useful" type="checkbox"> Hide labels</label></div>
+            <div class="filters"><div class="cell-search"><svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input id="search" type="search" placeholder="Find label, cell or sheet" aria-label="Search cells"></div><select id="sheet-filter" aria-label="Filter worksheet"><option value="">All worksheets</option></select><select id="role-filter" aria-label="Filter role"><option value="">All roles</option><option value="input">Editable input</option><option value="constant">Fixed value</option><option value="intermediate">Working step</option><option value="output">Result</option><option value="label">Label</option></select><label class="tick"><input id="only-useful" type="checkbox"> Hide labels</label></div>
             <div class="table-scroll"><table><thead><tr><th>Cell and label</th><th>Value or formula</th><th>Suggested role</th><th>Use as input</th><th>Show result</th></tr></thead><tbody id="cell-table"></tbody></table></div>
             <p class="footnote" id="inventory-count"></p>
           </section>
@@ -130,7 +132,7 @@
         <div id="agent-examples" class="agent-examples" aria-label="Example questions"></div>
         <form id="assistant-form">
           <label for="question">Your question</label>
-          <div class="agent-compose"><textarea id="question" placeholder="Ask about a result or change an input" maxlength="1200" rows="3"></textarea><button class="btn assistant-btn" type="submit">Ask assistant</button></div>
+          <div class="agent-compose"><textarea id="question" placeholder="Ask about a result or change an input" maxlength="1200" rows="3"></textarea><button id="ask-assistant" class="btn assistant-btn" type="submit">Ask assistant</button></div>
           <div class="agent-actions"><button type="button" data-agent="verify">Check saved values</button><button type="button" data-agent="what_if">What-if calculation</button><button type="button" data-agent="sensitivity">Sensitivity study</button></div>
           <div id="scenario-tools" class="scenario-tools" hidden><label>Input<select id="agent-input"><option value="">Choose input</option></select></label><label>New value<input type="number" step="any" id="agent-value" placeholder="Enter a number"></label><label>Result<select id="agent-target"><option value="">All selected results</option></select></label><button id="agent-run" type="button" class="btn assistant-btn">Run calculation</button></div>
           <div id="agent-privacy" class="agent-privacy">Local calculation tools are available. External AI is not configured.</div>
