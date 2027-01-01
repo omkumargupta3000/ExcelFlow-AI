@@ -1,11 +1,11 @@
 """Flask routes; bounded session-local workbook cache, calculation and grounded assistant."""
 from collections import OrderedDict
-from threading import RLock
-from time import monotonic
+from threading import RLock,Thread
+from time import monotonic,sleep
 from uuid import uuid4
 from pathlib import Path
 import os,json,re,math,urllib.request,urllib.error
-from flask import Flask,request,jsonify,render_template,send_file,session
+from flask import Flask,Request,request,jsonify,render_template,send_file,session
 from io import BytesIO
 from .model import open_safe,inspect_engine,RoleModel,keystr,value_json,OUTPUT_WORDS,compare_cached_values
 from .engine import Engine,FormulaError
@@ -16,6 +16,12 @@ ROLE_MODEL=RoleModel()
 CACHE=OrderedDict()
 LOCK=RLock()
 MAX_OVERRIDES=250
+CLEANER=None
+
+class MemoryUploadRequest(Request):
+    """Bounded multipart uploads stay in memory rather than spooling to disk."""
+    def _get_file_stream(self,total_content_length,content_type,filename=None,content_length=None):
+        return BytesIO()
 
 def cleanup():
     now=monotonic()
@@ -23,7 +29,13 @@ def cleanup():
         if now-entry['created']>CACHE_TTL: del CACHE[token]
     while len(CACHE)>MAX_MODELS:CACHE.popitem(last=False)
 
+def expire_periodically():
+    while True:
+        sleep(30)
+        with LOCK:cleanup()
+
 def store(data,name):
+    global CLEANER
     engine=Engine(open_safe(data))
     records=inspect_engine(engine,ROLE_MODEL)
     cache_check=compare_cached_values(data,records,engine.wb.epoch)
@@ -31,6 +43,8 @@ def store(data,name):
     entry={'owner':session['owner'],'created':monotonic(),'engine':engine,'records':records,'name':name}
     with LOCK:
         CACHE[token]=entry;cleanup()
+        if CLEANER is None or not CLEANER.is_alive():
+            CLEANER=Thread(target=expire_periodically,daemon=True,name="workbook-cache-expiration");CLEANER.start()
     outputs=[c['id'] for c in records.values() if c['isFormula'] and not c['error'] and (c['role']=='output' or re.search(OUTPUT_WORDS,c['label'],re.I))]
     if not outputs:outputs=[c['id'] for c in records.values() if c['isFormula'] and not c['error']][:12]
     inputs=[c['id'] for c in records.values() if c['canInput'] and c['role']=='input']
@@ -123,6 +137,7 @@ def assistant(e,payload):
 
 def create_app():
     app=Flask(__name__)
+    app.request_class=MemoryUploadRequest
     app.secret_key=os.getenv('EXCELFLOW_SESSION_SECRET') or os.urandom(32)
     app.config.update(MAX_CONTENT_LENGTH=6*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax')
     @app.before_request
@@ -133,6 +148,7 @@ def create_app():
         resp.headers['X-Content-Type-Options']='nosniff'
         resp.headers['Referrer-Policy']='no-referrer'
         resp.headers['X-Frame-Options']='DENY'
+        resp.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         if request.path.startswith('/api/'):resp.headers['Cache-Control']='no-store'
         return resp
     @app.errorhandler(413)

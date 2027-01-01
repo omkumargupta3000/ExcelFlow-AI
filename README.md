@@ -43,7 +43,7 @@ Supported subsets include arithmetic, comparisons, percentages, ranges, named ra
 
 This is not a replacement for all of Excel: VBA/macros, external workbook links, table/structured references, dynamic spill/array formulas, volatile functions, approximate lookups, circular references and unsupported date/time or other functions are not guaranteed or implemented. Excel coercion, blank/error and formatting semantics can differ. Review all workbook results against Excel before using for business decisions. .xls, .xlsm, .csv, PDF and PowerPoint are not accepted; PowerPoint does not ordinarily contain executable workbook formulas.
 
-The interpreter runs formulas as restricted syntax, not arbitrary Python code. The upload also compares recalculated baseline values to saved Excel formula caches when available and reports mismatches and missing caches. Saved values may be stale; this is a consistency check, not a proof of equivalence. The upload limit is 5 MB; decompression and calculation complexity are bounded. The pie chart displays user-selected non-negative numbers; select comparable quantities that represent parts of a meaningful whole.
+The interpreter runs formulas as restricted syntax, not arbitrary Python code. The upload also compares recalculated baseline values to saved Excel formula caches when available and reports mismatches and missing caches. Saved values may be stale; this is a consistency check, not a proof of equivalence. The upload limit is 5 MB; decompression and calculation complexity are bounded. The pie chart displays user-selected non-negative numbers; select comparable quantities that represent parts of a meaningful whole. Known conflicting units and selected outputs that depend on one another are blocked, and the user must confirm comparability before displaying the chart.
 
 ### Machine learning
 
@@ -78,7 +78,7 @@ python -m unittest discover -v
 
 By default, the assistant gives local formula-grounded explanations with actual baseline/current results. The default is not an LLM. An optional OpenAI-compatible chat-completions endpoint can be configured via server environment variables (see .env.example). A user must opt in before selected output formulas/values and the question are sent. It never receives the full workbook, and it is not used for calculation. The external provider path requires a valid key and has not been live-tested without one.
 
-Uploads are session-scoped and held in bounded process memory for at most an hour, not added to version control. Restart or eviction can require re-upload. This is not a production-hardened service; public hosts can sleep and users should not upload sensitive workbooks.
+Uploads are session-scoped and held in bounded process memory (no upload file is written to disk). They expire on access after one hour and the background cleanup removes expired entries every 30 seconds. Files are not added to version control. Restart or eviction can require re-upload. This is not a production-hardened service; public hosts can sleep and users should not upload sensitive workbooks.
 
 ### Deploy
 
