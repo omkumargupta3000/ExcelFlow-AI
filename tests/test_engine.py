@@ -1,0 +1,95 @@
+from math import isclose
+from io import BytesIO
+from pathlib import Path
+import json,unittest
+from openpyxl import Workbook
+from .fixtures import build_cases,bytes_of
+from excelflow.engine import Engine,FormulaError
+from excelflow.model import open_safe,RoleModel,inspect_engine
+from excelflow.web import create_app
+from excelflow.demo import sample
+
+def q(addr):return tuple(addr.rsplit('!',1)) if '!' in addr else ('Plan',addr)
+
+def equivalent(test,found,expected):
+    if isinstance(expected,(int,float)) and not isinstance(expected,bool):
+        test.assertTrue(isinstance(found,(int,float)) and isclose(found,expected,rel_tol=1e-8,abs_tol=1e-7),f"got {found!r}, expected {expected!r}")
+    else:test.assertEqual(found,expected)
+
+class EngineTests(unittest.TestCase):
+    def test_twenty_workbooks_two_scenarios_each(self):
+        count=0;checks=0
+        for name,wb,baseline,changes,expected in build_cases():
+            engine=Engine(open_safe(bytes_of(wb)))
+            for desc,overrides,oracle in [('baseline',{},baseline),('changed',{q(k):v for k,v in changes.items()},expected)]:
+                with self.subTest(workbook=name,scenario=desc):
+                    calc=engine.calculate(overrides)
+                    for addr,want in oracle.items():equivalent(self,calc.cell(q(addr)),want);checks+=1
+                    count+=1
+        print(f"\nWorkbook oracle benchmark: 20 workbooks, {count} scenarios, {checks} verified output comparisons")
+    def test_graph_matches_formula_references(self):
+        e=Engine(open_safe(sample('transport')))
+        self.assertEqual(e.deps[('Scenario','B9')],{('Scenario','B3'),('Scenario','B4'),('Scenario','B5')})
+        self.assertIn(('Scenario','B9'),e.rev[('Scenario','B3')])
+        self.assertIn(('Scenario','B9'),e.deps[('Scenario','B11')])
+    def test_errors_not_silent(self):
+        w=Workbook();s=w.active
+        for cell,value in [('A1','=A2'),('A2','=A1'),('B1','=1/0'),('B2','=INDIRECT("A1")'),('B3','=IFERROR(INDIRECT("A1"),99)'),('B4','=IFERROR(1/0,12)'),('B5','=NOTREAL(10)'),('B6','=IF(FALSE,1/0,7)')]:s[cell]=value
+        e=Engine(w);v=e.calculate()
+        for addr,want in [('A1','#CYCLE!'),('B1','#DIV/0!'),('B2','#UNSUPPORTED!'),('B3','#UNSUPPORTED!'),('B5','#UNSUPPORTED!')]:
+            with self.subTest(addr=addr):
+                with self.assertRaises(FormulaError) as ctx:v.cell((s.title,addr))
+                self.assertEqual(ctx.exception.code,want)
+        self.assertEqual(v.cell((s.title,'B4')),12);self.assertEqual(v.cell((s.title,'B6')),7)
+    def test_reject_invalid_payload(self):
+        with self.assertRaises(ValueError):open_safe(b'not a spreadsheet')
+    def test_trained_model(self):
+        role=RoleModel();self.assertTrue(role.info['trained']);self.assertGreater(role.info['holdout_f1_macro'],.75)
+        records=inspect_engine(Engine(open_safe(sample('transport'))),role)
+        self.assertTrue(any(c['role']=='input' for c in records.values()))
+        self.assertTrue(any(c['role']=='output' for c in records.values()))
+        self.assertTrue(all(c['confidence'] is not None for c in records.values()))
+
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        self.app=create_app();self.client=self.app.test_client()
+    def test_home_upload_calculate_and_assistant(self):
+        self.assertEqual(self.client.get('/').status_code,200)
+        self.assertEqual(self.client.get('/health').status_code,200)
+        m=self.client.post('/api/upload',data={'file':(BytesIO(sample('transport')),'transport.xlsx')}).get_json()
+        self.assertIn('token',m);self.assertEqual(m['stats']['formulas'],4)
+        self.assertTrue(m['ml']['trained'])
+        ids=['Scenario!B11','Scenario!B12']
+        tok=m['token']
+        r=self.client.post('/api/calculate/'+tok,json={'outputs':ids,'overrides':{'Scenario!B5':100}})
+        self.assertEqual(r.status_code,200)
+        out=r.get_json()['outputs'];self.assertAlmostEqual(out[0]['value'],41785);self.assertAlmostEqual(out[1]['value'],41.79)
+        response=self.client.post('/api/assistant/'+tok,json={'outputs':ids,'overrides':{},'question':'Explain formulas', 'allowExternal':False})
+        self.assertEqual(response.status_code,200);self.assertEqual(response.get_json()['mode'],'local')
+        self.assertIn('SUM',response.get_json()['answer'])
+        outsider=self.app.test_client()
+        self.assertEqual(outsider.post('/api/calculate/'+tok,json={'outputs':ids}).status_code,404)
+        self.assertEqual(self.client.post('/api/calculate/'+tok,json={'outputs':ids,'overrides':{'Scenario!B11':123}}).status_code,400)
+        self.assertEqual(self.client.delete('/api/workbook/'+tok).status_code,200)
+        self.assertEqual(self.client.post('/api/calculate/'+tok,json={'outputs':ids}).status_code,404)
+    def test_upload_each_synthetic_case_via_api(self):
+        for name,wb,base,changes,expected in build_cases():
+            with self.subTest(workbook=name):
+                m=self.client.post('/api/upload',data={'file':(BytesIO(bytes_of(wb)),name+'.xlsx')}).get_json()
+                self.assertIn('token',m);token=m['token']
+                r=self.client.post('/api/calculate/'+token,json={'outputs':['!'.join(q(k)) for k in expected],'overrides':{'!'.join(q(k)):v for k,v in changes.items()}})
+                self.assertEqual(r.status_code,200)
+                vals={x['id']:x for x in r.get_json()['outputs']}
+                for a,v in expected.items():
+                    found=vals['!'.join(q(a))];self.assertIsNone(found['error']);equivalent(self,found['value'],v)
+                self.client.delete('/api/workbook/'+token)
+    def test_bad_uploads(self):
+        for name in ['test.pptx','test.xlsx']:
+            self.assertEqual(self.client.post('/api/upload',data={'file':(BytesIO(b'not a workbook'),name)}).status_code,400)
+    def test_samples(self):
+        for kind,outputs in [('transport',4),('loan',2),('profit',4)]:
+            r=self.client.post('/api/demo/'+kind,json={});self.assertEqual(r.status_code,200)
+            self.assertEqual(r.get_json()['stats']['formulas'],outputs)
+            self.assertEqual(r.get_json()['stats']['issues'],0)
+
+if __name__=='__main__':unittest.main()

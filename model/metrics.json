@@ -1,0 +1,119 @@
+{
+  "trained": true,
+  "mode": "random forest",
+  "algorithm": "scikit-learn RandomForestClassifier",
+  "train_workbooks": 108,
+  "holdout_workbooks": 24,
+  "train_cells": 2908,
+  "holdout_cells": 652,
+  "train_families": 9,
+  "holdout_families": 3,
+  "holdout_accuracy": 0.9724,
+  "holdout_f1_macro": 0.9445,
+  "split": "Entire synthetic workbook families 9\u201311 held out; no private Excel files in training data.",
+  "caveat": "Synthetic benchmark only; not production workbook accuracy. Role suggestions require review.",
+  "features": [
+    "formula",
+    "number",
+    "text",
+    "boolean",
+    "bold",
+    "filled",
+    "percentage",
+    "currency",
+    "dependency_count",
+    "dependent_count",
+    "has_dependencies",
+    "has_dependents",
+    "input_keyword",
+    "output_keyword",
+    "constant_keyword",
+    "text_left",
+    "text_above",
+    "top_row",
+    "left_column",
+    "unlocked"
+  ],
+  "report": {
+    "constant": {
+      "precision": 0.8679245283018868,
+      "recall": 0.9583333333333334,
+      "f1-score": 0.9108910891089109,
+      "support": 48.0
+    },
+    "input": {
+      "precision": 0.9809523809523809,
+      "recall": 0.9363636363636364,
+      "f1-score": 0.958139534883721,
+      "support": 110.0
+    },
+    "intermediate": {
+      "precision": 0.975609756097561,
+      "recall": 0.8333333333333334,
+      "f1-score": 0.898876404494382,
+      "support": 48.0
+    },
+    "label": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 350.0
+    },
+    "output": {
+      "precision": 0.9223300970873787,
+      "recall": 0.9895833333333334,
+      "f1-score": 0.9547738693467337,
+      "support": 96.0
+    },
+    "accuracy": 0.9723926380368099,
+    "macro avg": {
+      "precision": 0.9493633524878415,
+      "recall": 0.9435227272727273,
+      "f1-score": 0.9445361795667495,
+      "support": 652.0
+    },
+    "weighted avg": {
+      "precision": 0.973831436926877,
+      "recall": 0.9723926380368099,
+      "f1-score": 0.9722737423120456,
+      "support": 652.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      46,
+      2,
+      0,
+      0,
+      0
+    ],
+    [
+      7,
+      103,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      40,
+      0,
+      8
+    ],
+    [
+      0,
+      0,
+      0,
+      350,
+      0
+    ],
+    [
+      0,
+      0,
+      1,
+      0,
+      95
+    ]
+  ]
+}
