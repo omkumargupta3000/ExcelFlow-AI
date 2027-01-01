@@ -7,7 +7,7 @@ from pathlib import Path
 import os,json,re,math,urllib.request,urllib.error
 from flask import Flask,request,jsonify,render_template,send_file,session
 from io import BytesIO
-from .model import open_safe,inspect_engine,RoleModel,keystr,value_json
+from .model import open_safe,inspect_engine,RoleModel,keystr,value_json,OUTPUT_WORDS
 from .engine import Engine,FormulaError
 
 CACHE_TTL=60*60
@@ -30,7 +30,7 @@ def store(data,name):
     entry={'owner':session['owner'],'created':monotonic(),'engine':engine,'records':records,'name':name}
     with LOCK:
         CACHE[token]=entry;cleanup()
-    outputs=[c['id'] for c in records.values() if c['isFormula'] and c['role']=='output' and not c['error']]
+    outputs=[c['id'] for c in records.values() if c['isFormula'] and not c['error'] and (c['role']=='output' or re.search(OUTPUT_WORDS,c['label'],re.I))]
     if not outputs:outputs=[c['id'] for c in records.values() if c['isFormula'] and not c['error']][:12]
     inputs=[c['id'] for c in records.values() if c['canInput'] and c['role']=='input']
     reachable=set()
