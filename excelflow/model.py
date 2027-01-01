@@ -260,6 +260,7 @@ def inspect_engine(engine, role_model):
             "formula": cell.value if formula and isinstance(cell.value, str) else None,
             "isFormula": formula,
             "error": error,
+            "warnings": list(getattr(engine, "warnings", {}).get(key, [])),
             "references": [keystr(d) for d in sorted(engine.deps.get(key, set()))],
             "dependents": [keystr(d) for d in sorted(dependents)],
             "canInput": not formula

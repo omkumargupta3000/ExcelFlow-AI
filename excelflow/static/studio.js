@@ -10,11 +10,11 @@ const state = {
   primaryFile: null,
   companionFiles: [],
 };
-const esc = (s) => String(s ?? "");
+const asText = (s) => String(s ?? "");
 function el(tag, cls = "", txt = "") {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  if (txt !== "") e.textContent = esc(txt);
+  if (txt !== "") e.textContent = asText(txt);
   return e;
 }
 function svg(tag, attrs = {}) {
@@ -397,6 +397,14 @@ function renderInventory() {
       val.append(el("small", "", c.error.code + " " + c.error.message));
     else if (c.formula)
       val.append(el("small", "", "Baseline: " + fmt(c.value, c.format)));
+    for (const warning of c.warnings || [])
+      val.append(
+        el(
+          "small",
+          "result-warning",
+          warning.message + " (" + warning.source + ")",
+        ),
+      );
     const ml = el("td");
     ml.append(el("span", "role role-" + c.role, c.role));
     ml.append(
@@ -618,9 +626,23 @@ function renderOutputs() {
       }
       box.append(base);
     }
+    for (const warning of r.warnings || []) {
+      box.append(
+        el(
+          "p",
+          "result-warning",
+          "Please check: " +
+            warning.message +
+            " (" +
+            warning.source +
+            "). This value may be incomplete.",
+        ),
+      );
+    }
     root.append(box);
     if (
       !r.error &&
+      !(r.warnings || []).length &&
       typeof r.value === "number" &&
       typeof r.baseline === "number"
     ) {
@@ -892,7 +914,13 @@ function renderAnalysis() {
   );
   root.replaceChildren();
   for (const r of state.results) {
-    if (r.error || typeof r.value !== "number" || r.value < 0) continue;
+    if (
+      r.error ||
+      (r.warnings || []).length ||
+      typeof r.value !== "number" ||
+      r.value < 0
+    )
+      continue;
     const label = el("label", "tick"),
       check = el("input");
     check.type = "checkbox";
@@ -945,6 +973,7 @@ function drawPie() {
       (r) =>
         wanted.has(r.id) &&
         !r.error &&
+        !(r.warnings || []).length &&
         typeof r.value === "number" &&
         r.value >= 0,
     ),
@@ -1105,6 +1134,10 @@ $("run-sensitivity").onclick = async () => {
         "/api/calculate/" + state.model.token,
         payload({ ...state.overrides, [input]: val }, [output]),
       );
+      if (r.outputs[0]?.warnings?.length)
+        throw Error(
+          "Please check empty linked cells before charting this incomplete output.",
+        );
       if (r.outputs[0]?.error || typeof r.outputs[0]?.value !== "number")
         throw Error(
           "Sensitivity output is not numeric or contains a formula error.",
@@ -1326,7 +1359,10 @@ $("download").onclick = () => {
       r.label,
       r.baseline,
       r.value,
-      r.error?.code || "OK",
+      r.error?.code ||
+        (r.warnings?.length
+          ? r.warnings.map((w) => w.message + " (" + w.source + ")").join("; ")
+          : "OK"),
     ]),
   ];
   const blob = new Blob(

@@ -23,6 +23,8 @@ MAX_RANGE = 12000
 MAX_FORMULA = 8000
 MAX_EVAL_NODES = 100000
 MAX_GRAPH_EDGES = 100000
+MAX_WARNING_ASSIGNMENTS = 100000
+MAX_TEXT_LENGTH = 32767
 NONMASKABLE = frozenset(("#UNSUPPORTED!", "#LIMIT!", "#CYCLE!", "#EXTERNAL!"))
 from .links import workbook_basename
 
@@ -32,6 +34,10 @@ class FormulaError(Exception):
         self.code = code
         self.message = message or code
         super().__init__(self.message)
+
+
+class WarningGraphLimit(ValueError):
+    """Abort workbook inspection rather than silently dropping diagnostics."""
 
 
 @dataclass
@@ -220,6 +226,22 @@ def fmt(v):
     return str(v)
 
 
+def bounded_concat(values):
+    """Build concatenated text incrementally, enforcing Excel's cell limit."""
+    pieces = []
+    size = 0
+    for value in values:
+        text = fmt(value)
+        size += len(text)
+        if size > MAX_TEXT_LENGTH:
+            raise FormulaError(
+                "#VALUE!", f"Text result exceeds {MAX_TEXT_LENGTH} characters"
+            )
+        if text:
+            pieces.append(text)
+    return "".join(pieces)
+
+
 def significant_decimal(value):
     """Normalize a numeric operand to Excel's 15-significant-digit precision.
 
@@ -376,6 +398,9 @@ class Engine:
         self.main_sheets = [s.title for s in workbook.worksheets]
         self.ast = {}
         self.errors = {}
+        self.warnings = {}
+        self._warning_ids = defaultdict(set)
+        self._warning_count = 0
         self.deps = {}
         self.rev = defaultdict(set)
 
@@ -421,13 +446,17 @@ class Engine:
                 # Keep known dependencies even when another reference is unresolved.
                 for ref in refs(tree):
                     try:
-                        refs_found = self.resolve_ref(key[0], ref)[0]
+                        refs_found = self.resolve_ref(key[0], ref, warning_origin=key)[
+                            0
+                        ]
                         if edge_count + len(found) + len(refs_found) > MAX_GRAPH_EDGES:
                             raise FormulaError(
                                 "#LIMIT!",
                                 "Workbook dependency graph exceeds 100,000 references",
                             )
                         found.update(refs_found)
+                    except WarningGraphLimit:
+                        raise
                     except (FormulaError, ValueError, RecursionError) as exc:
                         errors.append(exc)
                 if errors:
@@ -440,6 +469,8 @@ class Engine:
                         errors[0],
                     )
                     raise err
+            except WarningGraphLimit:
+                raise
             except (FormulaError, ValueError, RecursionError) as exc:
                 self.errors[key] = (
                     exc
@@ -468,6 +499,41 @@ class Engine:
                     f"Depends on unresolved external reference in {key[0]}!{key[1]}",
                 )
                 pending.append(dependent)
+        # Propagate each diagnostic along all graph edges, deduplicating by
+        # original formula and canonical linked range. This is static on
+        # purpose: IF/IFERROR must not hide warnings in unselected branches.
+        pending_warnings = [
+            (key, warning)
+            for key, warnings in self.warnings.items()
+            for warning in warnings
+        ]
+        while pending_warnings:
+            key, warning = pending_warnings.pop()
+            for dependent in sorted(self.rev.get(key, ())):
+                if self._record_warning(dependent, warning):
+                    pending_warnings.append((dependent, warning))
+        self.warnings = {
+            key: sorted(
+                items, key=lambda item: (item["origin"], item["source"], item["code"])
+            )
+            for key, items in self.warnings.items()
+        }
+        # Temporary indexes are only needed at graph construction.
+        del self._warning_ids
+        del self._warning_count
+
+    def _record_warning(self, key, warning):
+        identity = (warning["origin"], warning["source"], warning["code"])
+        if identity in self._warning_ids[key]:
+            return False
+        if self._warning_count >= MAX_WARNING_ASSIGNMENTS:
+            raise WarningGraphLimit(
+                "Linked-cell warning graph exceeds limit (100,000 diagnostics)"
+            )
+        self._warning_ids[key].add(identity)
+        self.warnings.setdefault(key, []).append(warning)
+        self._warning_count += 1
+        return True
 
     def sheet_for(self, display):
         return self._sheets[display]
@@ -475,7 +541,7 @@ class Engine:
     def workbook_for(self, display):
         return self._workbooks[display]
 
-    def resolve_ref(self, current, raw, visited=None):
+    def resolve_ref(self, current, raw, visited=None, warning_origin=None):
         if "#" in raw:
             raise FormulaError("#UNSUPPORTED!", "Spilled reference")
         namespace = self._namespace[current]
@@ -545,9 +611,12 @@ class Engine:
                     raise ValueError()
                 safe_sheet = "'" + sheet.replace("'", "''") + "'"
                 return self.resolve_ref(
-                    sh, safe_sheet + "!" + target, (visited or set()) | {addr}
+                    sh,
+                    safe_sheet + "!" + target,
+                    (visited or set()) | {addr},
+                    warning_origin=warning_origin,
                 )
-            except FormulaError:
+            except (FormulaError, WarningGraphLimit):
                 raise
             except Exception:
                 raise FormulaError(
@@ -566,12 +635,33 @@ class Engine:
         # Missing external single cell is not silently treated as zero; explicit
         # blank cells in an uploaded sheet remain blanks. Ranges may contain
         # blank cells, consistent with normal Excel aggregations.
-        if external and len(keys) == 1:
+        if external and len(keys) == 1 and ":" not in addr:
             real = self.sheet_for(sh)
             if (r1, c1) not in real._cells:
                 raise FormulaError(
                     "#EXTERNAL!", f"Missing linked cell: {sh}!{keys[0][1]}"
                 )
+        # Explicit ranges may contain ordinary blanks, including a one-cell
+        # range written as B1:B1. Count missing/empty values without reading
+        # anything besides the supplied in-memory workbook; formulas yielding
+        # an empty string are not blank source cells.
+        if external and ":" in addr and warning_origin is not None:
+            empty = sum(key not in self.cells for key in keys)
+            if empty:
+                source_sheet = (
+                    sh if self._namespace[sh] is not None else f"[{base}]{sh}"
+                )
+                first = f"{get_column_letter(c1)}{r1}"
+                last = f"{get_column_letter(c2)}{r2}"
+                warning = {
+                    "code": "LINKED_EMPTY",
+                    "message": f"{empty} of {len(keys)} linked cells are empty",
+                    "source": f"{source_sheet}!{first}:{last}",
+                    "origin": f"{warning_origin[0]}!{warning_origin[1]}",
+                    "empty": empty,
+                    "total": len(keys),
+                }
+                self._record_warning(warning_origin, warning)
         return keys, (r2 - r1 + 1, c2 - c1 + 1), ":" in addr
 
     def calculate(self, overrides=None):
@@ -668,7 +758,7 @@ class Evaluation:
             if op in ("=", "<>", "<", ">", "<=", ">="):
                 return compare(a, b, op)
             if op == "&":
-                return fmt(a) + fmt(b)
+                return bounded_concat((a, b))
             a, b = num(a), num(b)
             if op == "+":
                 return a + b
@@ -796,6 +886,19 @@ class Evaluation:
             for x in nums:
                 result *= x
             return result if nums else 0
+        if name in ("CONCAT", "CONCATENATE"):
+            # Evaluate arguments lazily and emit each range's values in
+            # row-major order, stopping before any oversized string is made.
+            def values():
+                for arg in args:
+                    value = self.evaluate(arg, sheet)
+                    if isinstance(value, Range):
+                        for row in value.rows:
+                            yield from row
+                    else:
+                        yield value
+
+            return bounded_concat(values())
         a = [self.evaluate(x, sheet) for x in args]
         f = flatten(a)
         if name == "SUMPRODUCT":
@@ -852,8 +955,6 @@ class Evaluation:
             return fmt(a[0]).upper()
         if name == "TRIM":
             return " ".join(fmt(a[0]).split())
-        if name in ("CONCAT", "CONCATENATE"):
-            return "".join(fmt(x) for x in f)
         if name in ("LEFT", "RIGHT"):
             s, k = fmt(a[0]), int(num(a[1])) if len(a) > 1 else 1
             if k < 0:
@@ -996,7 +1097,7 @@ class Evaluation:
                 raise FormulaError("#NUM!", "PMT requires nonzero periods")
             if rate == 0:
                 return -(pv + fv) / n
-            v = (1 + rate) ** n
+            v = power_excel(1 + rate, n)
             return -rate * (pv * v + fv) / ((1 + rate * t) * (v - 1))
         if name == "NPV":
             rate = num(a[0])
@@ -1005,5 +1106,5 @@ class Evaluation:
                 for x in flatten(a[1:])
                 if isinstance(x, (int, float)) and not isinstance(x, bool)
             ]
-            return sum(x / (1 + rate) ** i for i, x in enumerate(cash, 1))
+            return sum(x / power_excel(1 + rate, i) for i, x in enumerate(cash, 1))
         raise FormulaError("#UNSUPPORTED!", "Function not implemented: " + name)

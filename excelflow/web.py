@@ -1,6 +1,6 @@
 """Flask routes; bounded session-local workbook cache, calculation and grounded assistant."""
 
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from threading import RLock, Thread
 from time import monotonic, sleep
 from uuid import uuid4
@@ -166,7 +166,16 @@ def store(data, name, companion_data=None):
             for c in records.values()
             if c["kind"] == "number" and c["canInput"] and c["id"] in reachable
         ][:12]
-    warnings = [{"cell": c["id"], **c["error"]} for c in records.values() if c["error"]]
+    warnings = [
+        {"cell": c["id"], "severity": "error", **c["error"]}
+        for c in records.values()
+        if c["error"]
+    ]
+    warnings.extend(
+        {"cell": c["id"], "severity": "warning", **warning}
+        for c in records.values()
+        for warning in c["warnings"]
+    )
     return {
         "token": token,
         "name": name,
@@ -244,6 +253,7 @@ def calculate(e, payload):
                     "value": val,
                     "format": c["format"],
                     "baseline": c["value"],
+                    "warnings": c["warnings"],
                     "error": None,
                 }
             )
@@ -255,6 +265,7 @@ def calculate(e, payload):
                     "value": None,
                     "format": c["format"],
                     "baseline": c["value"],
+                    "warnings": c["warnings"],
                     "error": {"code": exc.code, "message": exc.message},
                 }
             )
@@ -330,12 +341,63 @@ def create_app():
         MAX_CONTENT_LENGTH=6 * 1024 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=(
+            os.getenv("RENDER", "").lower() == "true"
+            or os.getenv("EXCELFLOW_PRODUCTION", "").lower() in ("true", "1")
+        ),
+        UPLOAD_RATE_WINDOW=60,
+        UPLOAD_RATE_PER_SESSION=30,
+        UPLOAD_RATE_PER_IP=60,
     )
 
     @app.before_request
     def owner():
         if "owner" not in session:
             session["owner"] = uuid4().hex
+
+    # Process-local sliding window. Trust the server-observed peer, not a caller-
+    # supplied X-Forwarded-For header. Also limit a single signed session.
+    rate_buckets = OrderedDict()
+    rate_lock = RLock()
+
+    @app.before_request
+    def limit_uploads():
+        if request.method != "POST" or not (
+            request.path == "/api/upload" or request.path.startswith("/api/demo/")
+        ):
+            return None
+        now = monotonic()
+        window = app.config["UPLOAD_RATE_WINDOW"]
+        limits = [
+            (("session", session["owner"]), app.config["UPLOAD_RATE_PER_SESSION"]),
+            (
+                ("peer", request.remote_addr or "unknown"),
+                app.config["UPLOAD_RATE_PER_IP"],
+            ),
+        ]
+        with rate_lock:
+            # Bounded retention; discard expired entries first.
+            for key, bucket in list(rate_buckets.items()):
+                if not bucket or now - bucket[-1] >= window:
+                    rate_buckets.pop(key, None)
+            for key, limit in limits:
+                bucket = rate_buckets.get(key, deque())
+                while bucket and now - bucket[0] >= window:
+                    bucket.popleft()
+                if len(bucket) >= limit:
+                    retry = max(1, math.ceil(window - (now - bucket[0])))
+                    response = jsonify(
+                        error="Too many uploads. Please wait and try again."
+                    )
+                    response.status_code = 429
+                    response.headers["Retry-After"] = str(retry)
+                    return response
+            for key, _ in limits:
+                bucket = rate_buckets.setdefault(key, deque())
+                bucket.append(now)
+                rate_buckets.move_to_end(key)
+            while len(rate_buckets) > 2048:
+                rate_buckets.popitem(last=False)
 
     @app.after_request
     def safe_headers(resp):

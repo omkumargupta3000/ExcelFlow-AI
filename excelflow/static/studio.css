@@ -1362,3 +1362,11 @@ footer {
 .top-actions {
   flex-wrap: wrap;
 }
+
+.result-warning {
+  color: #8a4f00;
+  background: #fdf3e1;
+  padding: 8px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}

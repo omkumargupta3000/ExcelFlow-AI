@@ -124,6 +124,17 @@ def infer_intent(question):
     return None
 
 
+def warning_text(result):
+    warnings = result.get("warnings", [])
+    if not warnings:
+        return ""
+    return (
+        " Please check: "
+        + "; ".join(f"{w['message']} ({w['source']})" for w in warnings)
+        + ". Partial values may be incomplete."
+    )
+
+
 def explain_rows(results, records):
     lines = []
     for result in results[:12]:
@@ -145,7 +156,7 @@ def explain_rows(results, records):
                 )
                 + "."
             )
-        lines.append(desc)
+        lines.append(desc + warning_text(result))
     return "\n\n".join(lines) or "Choose at least one formula output."
 
 
@@ -313,6 +324,7 @@ def run_agent(e, payload, calculate):
             f"{render_value(row['input'])}: "
             + "; ".join(
                 f"{x['label']} = {x['error']['code'] if x['error'] else render_value(x['value'])}"
+                + warning_text(x)
                 for x in row["outputs"][:5]
             )
             for row in results
@@ -360,7 +372,10 @@ def run_agent(e, payload, calculate):
             if isinstance(a, (int, float)) and isinstance(c, (int, float))
             else ""
         )
-        lines.append(f"{r['label']}: {render_value(a)} → {render_value(c)}{change}.")
+        lines.append(
+            f"{r['label']}: {render_value(a)} → {render_value(c)}{change}."
+            + warning_text(r)
+        )
     return _result(
         "local",
         f"Scenario: {record['label']} {render_value(v)} → {render_value(new)}.\n\n"
