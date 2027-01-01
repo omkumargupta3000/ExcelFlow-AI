@@ -8,6 +8,7 @@ import json
 import re
 from math import isclose
 from openpyxl.utils.datetime import to_excel
+from openpyxl.styles.numbers import is_date_format
 
 from openpyxl import load_workbook
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
@@ -144,6 +145,9 @@ def compare_cached_values(data, records, epoch):
             continue
         if isinstance(cached,(date,datetime)):cached=to_excel(cached,epoch)
         actual=record['value']
+        if isinstance(actual,str) and isinstance(cached,(int,float)) and is_date_format(record['format']):
+            try:actual=to_excel(datetime.fromisoformat(actual),epoch)
+            except ValueError:pass
         if record['error']:
             if cached==record['error']['code']:
                 summary['matched_errors']+=1
