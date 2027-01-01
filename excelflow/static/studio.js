@@ -7,8 +7,28 @@ const state = {
   overrides: {},
   results: [],
   request: 0,
+  uploadTicket: 0,
+  sensitivityTicket: 0,
+  agentTicket: 0,
+  debounce: null,
+  drafts: new Map(),
+  validation: new Map(),
+  stale: false,
+  staleReason: "",
+  expired: false,
+  loading: false,
   primaryFile: null,
   companionFiles: [],
+  demoName: null,
+};
+let activeAgentAction = "what_if";
+let proposedAgentOverride = null;
+const ROLE_NAMES = {
+  input: "Editable input",
+  constant: "Fixed value",
+  intermediate: "Working step",
+  output: "Result",
+  label: "Label",
 };
 const asText = (s) => String(s ?? "");
 function el(tag, cls = "", txt = "") {
@@ -54,9 +74,15 @@ async function api(path, options = {}) {
   try {
     data = await r.json();
   } catch {
-    throw Error("Server returned an unexpected response.");
+    const error = Error("Server returned an unexpected response.");
+    error.status = r.status;
+    throw error;
   }
-  if (!r.ok) throw Error(data.error || "Request failed");
+  if (!r.ok) {
+    const error = Error(data.error || "Request failed");
+    error.status = r.status;
+    throw error;
+  }
   return data;
 }
 const post = (path, payload) =>
@@ -68,14 +94,17 @@ const post = (path, payload) =>
 function current(c) {
   return Object.hasOwn(state.overrides, c.id) ? state.overrides[c.id] : c.value;
 }
-function show(page) {
-  $("agent-dock").hidden = !["workspace", "assistant"].includes(page);
-  document
-    .querySelectorAll(".page")
-    .forEach((e) => e.classList.toggle("active", e.id === page));
+function show(page, focusHeading = false) {
+  if (!state.model && page !== "home") page = "home";
+  document.querySelectorAll(".page").forEach((e) => {
+    const open = e.id === page;
+    e.classList.toggle("active", open);
+    e.hidden = !open;
+  });
   document.querySelectorAll(".nav-item").forEach((e) => {
     e.classList.toggle("active", e.dataset.page === page);
-    e.setAttribute("aria-current", e.dataset.page === page ? "page" : "false");
+    if (e.dataset.page === page) e.setAttribute("aria-current", "page");
+    else e.removeAttribute("aria-current");
   });
   if (state.model) {
     if (page === "calculator") {
@@ -86,12 +115,104 @@ function show(page) {
     if (page === "analysis") renderAnalysis();
   }
   window.scrollTo({ top: 0, behavior: "instant" });
+  if (focusHeading) {
+    const heading = $(page)?.querySelector("h1");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }
 }
-document
-  .querySelectorAll(".nav-item")
-  .forEach((b) => b.addEventListener("click", () => show(b.dataset.page)));
-function replaceChildren(e, children) {
-  e.replaceChildren(...children);
+function setAgentOpen(open, focus = true) {
+  open = Boolean(open && state.model);
+  $("agent-dock").hidden = !open;
+  $("agent-toggle").setAttribute("aria-expanded", String(open));
+  document.body.classList.toggle("assistant-open", open);
+  if (!focus) return;
+  if (open) {
+    $("question").focus({ preventScroll: true });
+    if (window.matchMedia("(max-width: 980px)").matches)
+      $("agent-dock").scrollIntoView({ behavior: "smooth", block: "start" });
+  } else {
+    $("agent-toggle").focus({ preventScroll: true });
+  }
+}
+$("agent-toggle").onclick = () => setAgentOpen($("agent-dock").hidden);
+$("agent-close").onclick = () => setAgentOpen(false);
+document.querySelectorAll(".nav-item").forEach((b) =>
+  b.addEventListener("click", () => {
+    if (
+      !state.loading &&
+      !state.stale &&
+      !state.expired &&
+      !$("notice").classList.contains("error")
+    )
+      notify("");
+    show(b.dataset.page, true);
+  }),
+);
+function syncActions() {
+  const blocked = !state.model || state.stale || state.expired || state.loading;
+  $("download").disabled = blocked || !state.results.length;
+  $("run-sensitivity").disabled = blocked;
+  $("agent-run").disabled = blocked;
+  $("confirm-pie").disabled = blocked;
+  $("outputs").classList.toggle("stale-results", state.stale);
+  $("comparison").classList.toggle("stale-results", state.stale);
+  $("run-status").textContent = state.stale
+    ? state.staleReason
+    : "Calculation complete";
+  $("run-status").classList.toggle("stale", state.stale);
+  for (const group of $("comparison").querySelectorAll(".bar-line")) {
+    const label = group.querySelector("span");
+    if (label && ["Current", "Last valid"].includes(label.textContent))
+      label.textContent = state.stale ? "Last valid" : "Current";
+  }
+}
+function markStale(reason) {
+  state.stale = true;
+  state.staleReason = reason;
+  syncActions();
+  $("sensitivity-chart").dataset.stale = "true";
+  $("sensitivity-chart").replaceChildren(el("p", "footnote", reason));
+  $("pie-chart").replaceChildren(el("p", "footnote", reason));
+}
+function clearScenarioMessages() {
+  state.agentTicket++;
+  state.sensitivityTicket++;
+  proposedAgentOverride = null;
+  $("agent-apply").hidden = true;
+  $("assistant-answer").hidden = true;
+  $("agent-steps").replaceChildren();
+}
+function invalidateScenario(reason) {
+  clearTimeout(state.debounce);
+  state.debounce = null;
+  state.request++;
+  clearScenarioMessages();
+  markStale(reason);
+}
+function expireModel(error) {
+  if (error.status !== 404 || !state.model) return false;
+  state.expired = true;
+  invalidateScenario("Workbook session expired. Last valid results are stale.");
+  $("expired-state").hidden = false;
+  return true;
+}
+function canUseScenario() {
+  if (state.loading) {
+    notify("Wait for the workbook to finish opening.", true);
+    return false;
+  }
+  if (state.expired) {
+    notify("Workbook session expired. Upload again to calculate.", true);
+    return false;
+  }
+  if (state.stale) {
+    notify("Finish valid inputs and wait for recalculation first.", true);
+    return false;
+  }
+  return !!state.model;
 }
 function addOptions(select, items, empty = false) {
   const old = select.value;
@@ -108,24 +229,65 @@ function addOptions(select, items, empty = false) {
   }
   if ([...select.options].some((o) => o.value === old)) select.value = old;
 }
-async function setModel(m) {
+function setModel(m, source = {}) {
   const old = state.model;
+  const samePrimary = Boolean(source.file && source.file === state.primaryFile);
+  const previousInputs = samePrimary ? [...state.inputs] : [];
+  const previousOutputs = samePrimary ? [...state.outputs] : [];
+  const previousDrafts = samePrimary ? new Map(state.drafts) : new Map();
+  clearTimeout(state.debounce);
+  state.debounce = null;
+  state.request++;
+  clearScenarioMessages();
   state.model = m;
   state.records = new Map(m.cells.map((x) => [x.id, x]));
-  state.inputs = new Set(m.inputs);
-  state.outputs = new Set(m.outputs);
+  state.inputs = new Set(
+    [...previousInputs, ...m.inputs]
+      .filter((id) => state.records.get(id)?.canInput)
+      .slice(0, 250),
+  );
+  state.outputs = new Set(
+    [...previousOutputs, ...m.outputs]
+      .filter((id) => state.records.get(id)?.isFormula)
+      .slice(0, 100),
+  );
+  state.drafts = new Map(
+    [...previousDrafts].filter(([id]) => state.inputs.has(id)),
+  );
+  state.validation = new Map();
   state.overrides = {};
+  state.primaryFile = source.file || null;
+  state.companionFiles = source.companions || [];
+  state.demoName = source.demo || null;
+  state.expired = false;
+  state.loading = false;
+  state.stale = false;
+  $("expired-state").hidden = true;
   $("confirm-pie").checked = false;
-  state.results = m.outputs.map((id) => {
+  $("pie-choices").replaceChildren();
+  $("sensitivity-chart").replaceChildren();
+  delete $("sensitivity-chart").dataset.stale;
+  for (const id of [
+    "graph-target",
+    "sensitivity-input",
+    "sensitivity-output",
+    "agent-input",
+    "agent-target",
+  ])
+    $(id).value = "";
+  state.results = [...state.outputs].map((id) => {
     const c = state.records.get(id);
     return { ...c, baseline: c.value };
   });
-  state.request++;
-  agentTicket++;
   $("agent-value").value = "";
-  if (old)
+  if (old && old.token !== m.token)
     fetch("/api/workbook/" + old.token, { method: "DELETE" }).catch(() => {});
   $("file-title").textContent = m.name;
+  $("nav").hidden = false;
+  $("model-context").hidden = false;
+  $("model-actions").hidden = false;
+  $("agent-toggle").hidden = false;
+  $("top-companion").disabled = !state.primaryFile;
   $("agent-empty").hidden = true;
   $("agent-ready").hidden = false;
   $("assistant-answer").hidden = true;
@@ -133,9 +295,8 @@ async function setModel(m) {
   $("agent-apply").hidden = true;
   $("scenario-tools").hidden = true;
   $("question").value = "";
-  $("welcome").hidden = true;
   $("loaded").hidden = false;
-  $("download").disabled = false;
+  setAgentOpen(false, false);
   document.querySelectorAll("[data-empty]").forEach((e) => (e.hidden = true));
   document.querySelectorAll("[data-ready]").forEach((e) => (e.hidden = false));
   $("search").value = "";
@@ -145,9 +306,9 @@ async function setModel(m) {
   const all = el("option", "", "All worksheets");
   all.value = "";
   $("sheet-filter").append(all);
-  m.sheets.forEach((s) => {
-    const op = el("option", "", s);
-    op.value = s;
+  m.sheets.forEach((sheet) => {
+    const op = el("option", "", sheet);
+    op.value = sheet;
     $("sheet-filter").append(op);
   });
   renderStats();
@@ -159,37 +320,58 @@ async function setModel(m) {
   renderOutputs();
   renderGraph();
   renderAnalysis();
-  const w = $("warnings");
-  w.hidden = !m.warnings.length;
+  const warnings = m.warnings || [];
+  $("warnings").hidden = !warnings.length;
   $("warning-list").replaceChildren();
-  m.warnings
+  warnings
     .slice(0, 60)
-    .forEach((w) =>
+    .forEach((warning) =>
       $("warning-list").append(
-        el("li", "", w.cell + " · " + w.code + " — " + w.message),
+        el(
+          "li",
+          "",
+          warning.cell +
+            ": " +
+            warning.code +
+            " " +
+            warning.message +
+            (warning.source ? " (" + warning.source + ")" : ""),
+        ),
       ),
     );
   const ml = m.ml || {};
   $("ml-details").textContent = ml.trained
-    ? "Random Forest • " +
-      ml.train_workbooks +
-      " synthetic training workbooks • " +
-      ml.holdout_workbooks +
-      " held-out workbooks • " +
-      (100 * ml.holdout_f1_macro).toFixed(1) +
-      "% macro F1 (synthetic holdout)"
-    : "Rule-based fallback; trained artifact unavailable.";
+    ? "Random Forest trained on synthetic workbooks. Suggestions are advisory; verify cells before use."
+    : "Rule-based suggestions. Trained model unavailable.";
   $("footer-ml").textContent = ml.trained
-    ? "Trained classifier • exact calculation for supported formulas"
-    : "Deterministic calculation • no macro execution";
-  show("workspace");
+    ? "Machine learning suggests cell roles. Formulas determine results."
+    : "Formula-based calculation. No macro execution.";
+  show("calculator");
+  syncActions();
   notify(
-    m.warnings.length
-      ? "Workbook loaded. Review " +
-          m.warnings.length +
-          " calculation issue(s)."
-      : "Workbook parsed successfully. Review suggested inputs and outputs.",
+    warnings.length
+      ? "Workbook loaded. Review " + warnings.length + " calculation issue(s)."
+      : "Workbook loaded. Adjust the editable inputs to recalculate.",
   );
+  if (state.drafts.size) scheduleCalculation(0);
+}
+function beginLoad(message) {
+  const ticket = ++state.uploadTicket;
+  state.loading = true;
+  invalidateScenario("Opening workbook. Last displayed results are stale.");
+  notify(message);
+  return ticket;
+}
+function discardUnusedModel(m) {
+  if (m?.token && m.token !== state.model?.token)
+    fetch("/api/workbook/" + m.token, { method: "DELETE" }).catch(() => {});
+}
+function loadFailed(ticket, error) {
+  if (ticket !== state.uploadTicket) return;
+  state.loading = false;
+  notify(error.message, true);
+  if (state.model && !state.expired) scheduleCalculation(0);
+  else syncActions();
 }
 async function upload(file, companions = []) {
   if (!file) return;
@@ -202,29 +384,53 @@ async function upload(file, companions = []) {
     return notify("Maximum three linked companion workbooks.", true);
   if (file.size + companions.reduce((n, f) => n + f.size, 0) > 5 * 1024 * 1024)
     return notify("Maximum 5 MB combined upload.", true);
-  notify("Inspecting workbook formulas and linked dependencies…");
+  const ticket = beginLoad(
+    "Inspecting workbook formulas and linked dependencies…",
+  );
   const form = new FormData();
   form.append("file", file);
   companions.forEach((f) => form.append("companions", f));
   try {
-    await setModel(await api("/api/upload", { method: "POST", body: form }));
-    state.primaryFile = file;
-    state.companionFiles = companions;
-    $("top-companion").disabled = false;
+    const model = await api("/api/upload", { method: "POST", body: form });
+    if (ticket !== state.uploadTicket) return discardUnusedModel(model);
+    setModel(model, { file, companions });
   } catch (e) {
-    notify(e.message, true);
+    loadFailed(ticket, e);
   }
-  $("file").value = "";
-  $("companion-file").value = "";
 }
-$("file").addEventListener("change", (e) => upload(e.target.files[0], []));
+async function loadDemo(name) {
+  const ticket = beginLoad("Opening sample workbook…");
+  try {
+    const model = await post("/api/demo/" + encodeURIComponent(name), {});
+    if (ticket !== state.uploadTicket) return discardUnusedModel(model);
+    setModel(model, { demo: name });
+  } catch (e) {
+    loadFailed(ticket, e);
+  }
+}
+$("file").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  upload(file, []);
+});
 $("companion-file").addEventListener("change", (e) => {
-  if (!state.primaryFile) return;
-  const companions = [...e.target.files];
-  upload(state.primaryFile, companions);
+  const chosen = [...e.target.files];
+  e.target.value = "";
+  if (!state.primaryFile || !chosen.length) return;
+  const merged = new Map(
+    state.companionFiles.map((f) => [f.name.toLowerCase(), f]),
+  );
+  for (const f of chosen) merged.set(f.name.toLowerCase(), f);
+  upload(state.primaryFile, [...merged.values()]);
 });
 $("top-companion").onclick = () => $("companion-file").click();
 $("browse").onclick = $("top-upload").onclick = () => $("file").click();
+$("expired-upload").onclick = () => {
+  if (state.loading) return;
+  if (state.primaryFile) upload(state.primaryFile, state.companionFiles);
+  else if (state.demoName) loadDemo(state.demoName);
+  else $("file").click();
+};
 for (const event of ["dragenter", "dragover"])
   $("dropzone").addEventListener(event, (e) => {
     e.preventDefault();
@@ -239,42 +445,39 @@ for (const event of ["dragleave", "drop"])
 $("sample-picker").onchange = () => {
   const name = $("sample-picker").value;
   $("sample-picker").value = "";
-  if (name) document.querySelector('[data-demo="' + name + '"]').click();
+  if (name) loadDemo(name);
 };
-document.querySelectorAll("[data-demo]").forEach((b) =>
-  b.addEventListener("click", async () => {
-    notify("Opening illustrative sample workbook…");
-    try {
-      await setModel(await post("/api/demo/" + b.dataset.demo, {}));
-      state.primaryFile = null;
-      state.companionFiles = [];
-      $("top-companion").disabled = true;
-    } catch (e) {
-      notify(e.message, true);
-    }
-  }),
-);
+document
+  .querySelectorAll("[data-demo]")
+  .forEach((b) => b.addEventListener("click", () => loadDemo(b.dataset.demo)));
 function renderLinkedCheck(links) {
   const root = $("linked-check");
   root.replaceChildren();
-  if (
-    !links ||
-    (!links.supplied.length && !links.required.length && !links.unresolved)
-  ) {
+  root.hidden = !links;
+  if (!links) return;
+  if (!links.supplied.length && !links.required.length && !links.unresolved) {
     root.hidden = true;
     return;
   }
-  root.hidden = false;
+  const supplied = new Set(links.supplied.map((name) => name.toLowerCase()));
+  if (state.primaryFile) supplied.add(state.primaryFile.name.toLowerCase());
+  const missing = links.required.filter(
+    (name) => !supplied.has(name.toLowerCase()),
+  );
   root.append(el("h2", "", "Linked workbooks"));
+  if (missing.length && links.unresolved)
+    root.append(
+      el("p", "result-warning", "Missing workbook(s): " + missing.join(", ")),
+    );
   root.append(
     el(
       "p",
       "",
-      "Supplied companions: " +
+      "Supplied: " +
         (links.supplied.join(", ") || "none") +
-        " · Metadata references: " +
+        ". Required: " +
         (links.required.join(", ") || "none") +
-        " · Unresolved output/dependency cells: " +
+        ". Values blocked by unresolved references: " +
         links.unresolved +
         ".",
     ),
@@ -284,7 +487,7 @@ function renderLinkedCheck(links) {
       el(
         "p",
         "footnote",
-        "Use + Linked files to add the missing named .xlsx workbook(s). All companion files must be selected together. Missing references never use stale Excel caches.",
+        "Add the named .xlsx files to resolve those references. No saved value is substituted for a missing workbook.",
       ),
     );
   else
@@ -295,13 +498,19 @@ function renderLinkedCheck(links) {
         "Only explicitly supplied workbooks are used. No links are fetched from disk or network.",
       ),
     );
+  if (state.primaryFile) {
+    const button = el("button", "btn secondary", "Upload linked files");
+    button.type = "button";
+    button.addEventListener("click", () => $("companion-file").click());
+    root.append(button);
+  }
 }
 function renderStats() {
   const m = state.model;
   const vals = [
     ["Populated cells", m.stats.cells],
     ["Formula cells", m.stats.formulas],
-    ["Confirmed inputs", state.inputs.size],
+    ["Selected inputs", state.inputs.size],
     ["Issues", m.stats.issues],
   ];
   $("stats").replaceChildren();
@@ -406,21 +615,19 @@ function renderInventory() {
         ),
       );
     const ml = el("td");
-    ml.append(el("span", "role role-" + c.role, c.role));
     ml.append(
-      el(
-        "small",
-        "",
-        c.confidence === null
-          ? "rule based"
-          : Math.round(c.confidence * 100) +
-              "% ML confidence" +
-              (c.modelRole !== c.role ? " · adjusted" : ""),
-      ),
+      el("span", "role role-" + c.role, ROLE_NAMES[c.role] || "Please check"),
     );
+    if (
+      c.confidence === null ||
+      c.confidence === undefined ||
+      c.confidence < 0.65 ||
+      c.modelRole !== c.role
+    )
+      ml.append(el("small", "role-review", "Please check"));
     const input = el("td"),
       output = el("td");
-    if (c.canInput && c.role !== "label") {
+    if (c.canInput) {
       const check = el("input");
       check.type = "checkbox";
       check.checked = state.inputs.has(c.id);
@@ -434,32 +641,14 @@ function renderInventory() {
           state.inputs.add(c.id);
         } else {
           state.inputs.delete(c.id);
+          state.drafts.delete(c.id);
+          state.validation.delete(c.id);
           delete state.overrides[c.id];
         }
         renderStats();
         renderInputs();
         renderOutputSelectors();
-      });
-      input.append(check);
-    } else if (c.canInput) {
-      const check = el("input");
-      check.type = "checkbox";
-      check.checked = state.inputs.has(c.id);
-      check.setAttribute("aria-label", "Use " + c.label + " as input");
-      check.addEventListener("change", () => {
-        if (check.checked) {
-          if (state.inputs.size >= 250) {
-            check.checked = false;
-            return notify("Maximum 250 editable inputs.", true);
-          }
-          state.inputs.add(c.id);
-        } else {
-          state.inputs.delete(c.id);
-          delete state.overrides[c.id];
-        }
-        renderStats();
-        renderInputs();
-        renderOutputSelectors();
+        scheduleCalculation(0);
       });
       input.append(check);
     } else input.textContent = "—";
@@ -478,7 +667,7 @@ function renderInventory() {
         } else state.outputs.delete(c.id);
         renderOutputSelectors();
         renderGraph();
-        calculate();
+        scheduleCalculation(0);
       });
       output.append(check);
     } else output.textContent = "—";
@@ -494,17 +683,17 @@ function renderInventory() {
 ["search", "sheet-filter", "role-filter", "only-useful"].forEach((id) =>
   $(id).addEventListener(id === "search" ? "input" : "change", renderInventory),
 );
-$("go-calc").onclick = () => {
-  show("calculator");
-  calculate();
-};
+$("go-calc").onclick = () => show("calculator");
+function fieldValue(c) {
+  return state.drafts.has(c.id)
+    ? state.drafts.get(c.id)
+    : String(current(c) ?? "");
+}
 function renderInputs() {
   const root = $("inputs");
   root.replaceChildren();
   if (!state.inputs.size) {
-    root.append(
-      el("p", "footnote", "Select editable cells in the Workbook inventory."),
-    );
+    root.append(el("p", "footnote", "Choose editable cells in Check cells."));
     return;
   }
   for (const id of state.inputs) {
@@ -518,72 +707,155 @@ function renderInputs() {
     if (c.kind === "boolean") {
       f = el("select");
       for (const v of [true, false]) {
-        const o = el("option", "", v ? "TRUE" : "FALSE");
+        const o = el("option", "", v ? "True" : "False");
         o.value = String(v);
         f.append(o);
       }
-      f.value = String(current(c));
     } else {
       f = el("input");
-      f.type = c.kind === "number" ? "number" : "text";
-      if (f.type === "number") f.step = "any";
-      f.required = true;
-      f.maxLength = 300;
-      f.value = current(c);
+      // Preserve incomplete numeric drafts across pages. Native number inputs
+      // erase invalid intermediate text, which could otherwise become zero.
+      f.type = "text";
+      if (c.kind === "number") {
+        f.inputMode = "decimal";
+        f.autocomplete = "off";
+        f.spellcheck = false;
+      } else f.maxLength = 300;
     }
+    f.value = fieldValue(c);
     f.dataset.cell = id;
+    f.setAttribute("aria-label", c.label + " (" + c.id + ")");
     label.append(f);
     if (c.format?.includes("%"))
       label.append(el("small", "", "Enter decimal (0.1 = 10%)"));
+    const error = el("small", "input-error", state.validation.get(id) || "");
+    error.dataset.inputError = "";
+    error.hidden = !state.validation.has(id);
+    label.append(error);
+    f.setAttribute("aria-invalid", String(state.validation.has(id)));
     root.append(label);
   }
 }
-function readFields() {
+const NUMERIC_DRAFT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+function parseNumberDraft(raw) {
+  const text = String(raw).trim();
+  if (!text || !NUMERIC_DRAFT.test(text)) return undefined;
+  const number = Number(text);
+  return Number.isFinite(number) ? number : undefined;
+}
+function validateDrafts() {
   const values = {};
-  for (const f of $("inputs").querySelectorAll("[data-cell]")) {
-    const id = f.dataset.cell,
-      c = state.records.get(id);
-    const v =
-      c.kind === "boolean"
-        ? f.value === "true"
-        : c.kind === "number"
-          ? Number(f.value)
-          : f.value;
-    if (v !== c.value) values[id] = v;
+  state.validation.clear();
+  for (const id of state.inputs) {
+    const c = state.records.get(id);
+    if (!c) continue;
+    const raw = fieldValue(c);
+    let value;
+    if (c.kind === "boolean") {
+      if (raw === "true" || raw === "false") value = raw === "true";
+      else state.validation.set(id, "Choose True or False.");
+    } else if (c.kind === "number") {
+      value = parseNumberDraft(raw);
+      if (value === undefined)
+        state.validation.set(
+          id,
+          "Enter a finite number; blank does not mean zero.",
+        );
+    } else {
+      value = raw;
+      if (raw.length > 300)
+        state.validation.set(id, "Use at most 300 characters.");
+    }
+    if (!state.validation.has(id) && value !== c.value) values[id] = value;
   }
-  return values;
+  for (const f of $("inputs").querySelectorAll("[data-cell]")) {
+    const message = state.validation.get(f.dataset.cell);
+    f.setAttribute("aria-invalid", String(Boolean(message)));
+    const error = f.parentElement.querySelector("[data-input-error]");
+    if (error) {
+      error.textContent = message || "";
+      error.hidden = !message;
+    }
+  }
+  return state.validation.size ? null : values;
 }
 function payload(override = state.overrides, outputs = [...state.outputs]) {
   return { overrides: override, outputs };
 }
-async function calculate() {
-  if (!state.model) return;
-  const ticket = ++state.request;
+function scheduleCalculation(delay = 300) {
+  if (!state.model || state.loading || state.expired) return;
+  invalidateScenario(
+    "Inputs changed. Last valid results are stale while recalculation is pending.",
+  );
+  const values = validateDrafts();
+  if (!values) {
+    markStale("Invalid or incomplete input. Last valid results are stale.");
+    return;
+  }
+  state.overrides = values;
+  const ticket = state.request;
   const model = state.model;
+  state.debounce = setTimeout(() => calculate(ticket, model, values), delay);
+}
+async function calculate(ticket, model, values) {
+  state.debounce = null;
+  if (
+    ticket !== state.request ||
+    model !== state.model ||
+    state.loading ||
+    state.expired
+  )
+    return;
+  markStale("Recalculating. Last valid results are stale.");
   try {
-    $("run-status").textContent = "Calculating…";
-    const r = await post("/api/calculate/" + model.token, payload());
-    if (ticket !== state.request || model !== state.model) return;
+    const r = await post(
+      "/api/calculate/" + model.token,
+      payload(values, [...state.outputs]),
+    );
+    if (
+      ticket !== state.request ||
+      model !== state.model ||
+      state.loading ||
+      state.expired
+    )
+      return;
     state.results = r.outputs;
+    state.stale = false;
+    state.staleReason = "";
+    if ($("sensitivity-chart").dataset.stale) {
+      delete $("sensitivity-chart").dataset.stale;
+      $("sensitivity-chart").replaceChildren();
+    }
     renderOutputs();
     renderAnalysis();
-    $("run-status").textContent = "Calculation complete";
+    syncActions();
   } catch (e) {
-    if (ticket === state.request) {
-      $("run-status").textContent = "Calculation unavailable";
+    if (ticket !== state.request || model !== state.model) return;
+    if (!expireModel(e)) {
+      markStale("Calculation unavailable. Last valid results are stale.");
       notify(e.message, true);
     }
   }
 }
+function draftChanged(e) {
+  const field = e.target.closest("[data-cell]");
+  if (!field || !state.inputs.has(field.dataset.cell)) return;
+  if (state.drafts.get(field.dataset.cell) === field.value) return;
+  state.drafts.set(field.dataset.cell, field.value);
+  scheduleCalculation(300);
+}
+$("inputs").addEventListener("input", draftChanged);
+$("inputs").addEventListener("change", draftChanged);
 $("input-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  state.overrides = readFields();
-  calculate();
+  scheduleCalculation(0);
 });
 $("reset-values").onclick = () => {
+  state.drafts.clear();
+  state.validation.clear();
   state.overrides = {};
   renderInputs();
-  calculate();
+  scheduleCalculation(0);
 };
 function renderOutputs() {
   const root = $("outputs"),
@@ -615,7 +887,7 @@ function renderOutputs() {
       const base = el("p", "", "Original: " + fmt(r.baseline, r.format));
       if (typeof r.baseline === "number" && typeof r.value === "number") {
         const delta = r.value - r.baseline;
-        if (Math.abs(delta) > 1e-9)
+        if (Number.isFinite(delta) && Math.abs(delta) > 1e-9)
           base.append(
             el(
               "span",
@@ -685,6 +957,7 @@ function renderOutputSelectors() {
   addOptions($("sensitivity-output"), outputs);
   addOptions($("agent-input"), inputs, "Choose confirmed input");
   addOptions($("agent-target"), outputs, "All selected outputs");
+  renderAgentExamples(inputs, outputs);
 }
 function nodeKind(id, c) {
   if (state.inputs.has(id)) return "input";
@@ -692,10 +965,10 @@ function nodeKind(id, c) {
   return c?.isFormula ? "intermediate" : "constant";
 }
 const palette = {
-  input: ["#D9EDDF", "#357751"],
-  constant: ["#F4E9CF", "#A17A33"],
-  intermediate: ["#E1ECF2", "#497A8C"],
-  output: ["#84B69C", "#225F44"],
+  input: ["#E0F2F1", "#16756B"],
+  constant: ["#F1F5F9", "#64748B"],
+  intermediate: ["#D7EFEC", "#0F766E"],
+  output: ["#BCE2DD", "#115E59"],
 };
 function renderGraph() {
   if (!state.model) return;
@@ -844,7 +1117,7 @@ function renderGraph() {
       class: "graph-node",
       tabindex: 0,
       role: "button",
-      "aria-label": node.c.label,
+      "aria-label": ROLE_NAMES[kind] + ": " + node.c.label,
     });
     const rect = svg("rect", {
       x: p.x,
@@ -863,24 +1136,39 @@ function renderGraph() {
       "font-size": 11,
       "font-weight": 600,
     });
-    text.textContent =
-      node.c.label.length > 22 ? node.c.label.slice(0, 20) + "…" : node.c.label;
+    const shortLabel =
+      node.c.label.length > 19 ? node.c.label.slice(0, 17) + "…" : node.c.label;
+    text.textContent = shortLabel;
     const sub = svg("text", {
       x: p.x + 10,
       y: p.y + 36,
       fill: "#4b6856",
       "font-size": 9,
     });
+    const prefixName = {
+      input: "Input",
+      constant: "Fixed",
+      intermediate: "Step",
+      output: "Result",
+    }[kind];
+    const cellId = node.c.coordinate || node.id;
     sub.textContent =
-      node.id.length > 28 ? node.id.slice(0, 26) + "…" : node.id;
+      prefixName +
+      " · " +
+      (cellId.length > 19 ? cellId.slice(0, 17) + "…" : cellId);
     g.append(rect, text, sub);
     const detail = () => {
       $("node-detail").textContent =
+        ROLE_NAMES[kind] +
+        ": " +
         node.id +
         " · " +
         node.c.label +
         "\n" +
-        (node.c.formula || "Value: " + fmt(current(node.c), node.c.format)) +
+        (node.c.formula ||
+          (state.stale
+            ? "Original value: " + fmt(node.c.value, node.c.format)
+            : "Value: " + fmt(current(node.c), node.c.format))) +
         "\nReferences: " +
         (node.c.references?.join(", ") || "none");
     };
@@ -909,6 +1197,12 @@ function renderAnalysis() {
   if (!state.model) return;
   renderOutputSelectors();
   const root = $("pie-choices");
+  if (state.stale || state.expired || state.loading) {
+    $("pie-chart").replaceChildren(
+      el("p", "footnote", state.staleReason || "Recalculate first."),
+    );
+    return;
+  }
   const old = new Set(
     [...root.querySelectorAll("input:checked")].map((x) => x.value),
   );
@@ -964,6 +1258,12 @@ function hasSelectedAncestor(id, selected) {
 }
 $("confirm-pie").onchange = () => drawPie();
 function drawPie() {
+  if (state.stale || state.expired || state.loading) {
+    $("pie-chart").replaceChildren(
+      el("p", "footnote", state.staleReason || "Recalculate first."),
+    );
+    return;
+  }
   const wanted = new Set(
       [...$("pie-choices").querySelectorAll("input:checked")].map(
         (x) => x.value,
@@ -980,7 +1280,7 @@ function drawPie() {
     total = list.reduce((s, r) => s + r.value, 0),
     root = $("pie-chart");
   root.replaceChildren();
-  if (list.length < 2 || total <= 0) {
+  if (list.length < 2 || !Number.isFinite(total) || total <= 0) {
     root.append(
       el("p", "footnote", "Select at least two comparable positive outputs."),
     );
@@ -1033,14 +1333,14 @@ function drawPie() {
     role: "img",
   });
   const cs = [
-    "#306f53",
-    "#7ea68d",
-    "#B58C4B",
-    "#5D8A9C",
-    "#B4C5A3",
-    "#CB7C50",
-    "#79908C",
-    "#8F7A9F",
+    "#5B46A3",
+    "#9077CF",
+    "#B4A4E4",
+    "#483580",
+    "#C6B9ED",
+    "#7C62B4",
+    "#A590D2",
+    "#67518F",
   ];
   let angle = -Math.PI / 2;
   for (const [i, r] of list.entries()) {
@@ -1079,14 +1379,14 @@ function drawPie() {
     "font-size": 9,
     fill: "#516457",
   });
-  t.textContent = "SELECTED";
+  t.textContent = "Selected";
   const v = svg("text", {
     x: 86,
     y: 103,
     "text-anchor": "middle",
     "font-size": 14,
     "font-weight": 700,
-    fill: "#285c43",
+    fill: "#54418F",
   });
   v.textContent = list.length + " values";
   chart.append(t, v);
@@ -1116,40 +1416,80 @@ function drawPie() {
   });
   root.append(chart);
 }
+function sensitivitySelectionChanged() {
+  state.sensitivityTicket++;
+  $("sensitivity-chart").replaceChildren();
+  syncActions();
+}
+$("sensitivity-input").onchange = sensitivitySelectionChanged;
+$("sensitivity-output").onchange = sensitivitySelectionChanged;
 $("run-sensitivity").onclick = async () => {
+  if (!canUseScenario()) return;
   const input = $("sensitivity-input").value,
-    output = $("sensitivity-output").value,
-    c = state.records.get(input);
-  if (!input || !output || !c)
+    output = $("sensitivity-output").value;
+  const c = state.records.get(input),
+    outputRecord = state.records.get(output);
+  if (!input || !output || !c || !outputRecord)
     return notify("Select a numeric input and calculated output.", true);
-  const original = Number(current(c));
-  if (!Number.isFinite(original)) return;
+  const original = current(c);
+  if (typeof original !== "number" || !Number.isFinite(original))
+    return notify("Select an input with a valid numerical value.", true);
+  if (original === 0)
+    return notify(
+      "A zero input has no percentage sensitivity range. Use an explicit assistant what-if value instead.",
+      true,
+    );
+  const model = state.model,
+    ticket = ++state.sensitivityTicket;
+  const overrides = { ...state.overrides };
   const btn = $("run-sensitivity");
+  const active = () =>
+    model === state.model &&
+    ticket === state.sensitivityTicket &&
+    !state.stale &&
+    !state.expired &&
+    !state.loading;
   btn.disabled = true;
+  $("sensitivity-chart").replaceChildren(
+    el("p", "footnote", "Calculating five scenarios…"),
+  );
   try {
     const samples = [];
     for (const factor of [0.8, 0.9, 1, 1.1, 1.2]) {
+      if (!active()) return;
       const val = original * factor;
+      if (!Number.isFinite(val))
+        throw Error("Sensitivity input exceeds the numeric range.");
       const r = await post(
-        "/api/calculate/" + state.model.token,
-        payload({ ...state.overrides, [input]: val }, [output]),
+        "/api/calculate/" + model.token,
+        payload({ ...overrides, [input]: val }, [output]),
       );
+      if (!active()) return;
       if (r.outputs[0]?.warnings?.length)
         throw Error(
           "Please check empty linked cells before charting this incomplete output.",
         );
-      if (r.outputs[0]?.error || typeof r.outputs[0]?.value !== "number")
+      if (
+        r.outputs[0]?.error ||
+        typeof r.outputs[0]?.value !== "number" ||
+        !Number.isFinite(r.outputs[0].value)
+      )
         throw Error(
           "Sensitivity output is not numeric or contains a formula error.",
         );
       samples.push([val, r.outputs[0].value]);
     }
-    drawSensitivity(samples, c, state.records.get(output));
-    notify("Sensitivity calculation completed across five scenarios.");
+    if (active()) {
+      drawSensitivity(samples, c, outputRecord);
+      notify("Sensitivity calculation completed across five scenarios.");
+    }
   } catch (e) {
-    notify(e.message, true);
+    if (active() && !expireModel(e)) {
+      $("sensitivity-chart").replaceChildren(el("p", "footnote", e.message));
+      notify(e.message, true);
+    }
   } finally {
-    btn.disabled = false;
+    if (active()) btn.disabled = false;
   }
 };
 function drawSensitivity(samples, i, o) {
@@ -1167,6 +1507,12 @@ function drawSensitivity(samples, i, o) {
     pad = (hi - lo) * 0.08 || Math.max(Math.abs(hi) * 0.02, 1),
     min = lo - pad,
     max = hi + pad;
+  if (!Number.isFinite(max - min) || max <= min) {
+    root.append(
+      el("p", "footnote", "The numeric range is too large to chart reliably."),
+    );
+    return;
+  }
   const pts = samples.map((s, k) => [
     left + (k * (w - left - right)) / 4,
     top + ((max - s[1]) / (max - min)) * (h - top - bottom),
@@ -1179,7 +1525,7 @@ function drawSensitivity(samples, i, o) {
   for (let k = 0; k < 4; k++) {
     const y = top + (k * (h - top - bottom)) / 3;
     chart.append(
-      svg("line", { x1: left, y1: y, x2: w - right, y2: y, stroke: "#dce5da" }),
+      svg("line", { x1: left, y1: y, x2: w - right, y2: y, stroke: "#E8E2F1" }),
     );
     const t = svg("text", {
       x: left - 7,
@@ -1194,7 +1540,7 @@ function drawSensitivity(samples, i, o) {
   chart.append(
     svg("polyline", {
       points: pts.map((p) => p.join(",")).join(" "),
-      stroke: "#326f50",
+      stroke: "#6E56B3",
       fill: "none",
       "stroke-width": 2.5,
     }),
@@ -1205,7 +1551,7 @@ function drawSensitivity(samples, i, o) {
         cx: p[0],
         cy: p[1],
         r: 4,
-        fill: "#326f50",
+        fill: "#6E56B3",
         stroke: "white",
         "stroke-width": 1,
       }),
@@ -1223,52 +1569,116 @@ function drawSensitivity(samples, i, o) {
   root.append(chart);
   for (const [x, y] of samples) {
     root.append(
-      el("p", "footnote", fmt(x, i.format) + " → " + fmt(y, o.format)),
+      el("p", "footnote", fmt(x, i.format) + ": " + fmt(y, o.format)),
     );
   }
 }
-let activeAgentAction = "what_if",
-  proposedAgentOverride = null,
-  agentTicket = 0;
-$("agent-demo").onclick = () =>
-  document.querySelector('[data-demo="transport"]').click();
+$("agent-demo").onclick = () => loadDemo("transport");
 api("/health")
   .then((h) => {
     if (h.externalConfigured) {
-      $("agent-mode").textContent = "Local tools · optional LLM";
+      $("agent-mode").textContent = "Local tools, optional LLM";
       $("external-consent").hidden = false;
       $("agent-privacy").textContent =
         "External narration is optional; verified tool results remain visible.";
     }
   })
   .catch(() => {});
-function showScenarioControls(action) {
+function cancelAgentAction(clearAnswer = true) {
+  state.agentTicket++;
+  proposedAgentOverride = null;
+  $("agent-apply").hidden = true;
+  if (clearAnswer) {
+    $("assistant-answer").hidden = true;
+    $("agent-steps").replaceChildren();
+  }
+}
+function showScenarioControls(
+  action,
+  input = "",
+  target = "",
+  resetPrevious = true,
+) {
+  if (resetPrevious) cancelAgentAction();
   activeAgentAction = action;
   $("scenario-tools").hidden = false;
   $("agent-value").parentElement.hidden = action === "sensitivity";
   $("agent-run").textContent =
     action === "sensitivity" ? "Run 5 scenarios" : "Run calculation";
+  if (input && state.inputs.has(input)) $("agent-input").value = input;
+  if (target && state.outputs.has(target)) $("agent-target").value = target;
+  if (action === "what_if") $("agent-value").value = "";
   $("agent-input").focus();
 }
-async function runAssistant(action = null, fromControls = false) {
-  if (!state.model) return;
+function renderAgentExamples(inputs, outputs) {
+  const root = $("agent-examples");
+  root.replaceChildren();
+  const input = inputs[0],
+    output = outputs[0];
+  const add = (label, fn) => {
+    const button = el("button", "agent-example", label);
+    button.type = "button";
+    button.addEventListener("click", fn);
+    root.append(button);
+  };
+  if (output) {
+    add("Explain " + output.label, () =>
+      runAssistant("explain", false, { target: output.id }),
+    );
+    if (input)
+      add("What if " + input.label + " changes?", () =>
+        showScenarioControls("what_if", input.id, output.id),
+      );
+    else
+      add("Trace " + output.label, () =>
+        runAssistant("trace", false, { target: output.id }),
+      );
+    if (input)
+      add("Sensitivity of " + output.label + " to " + input.label, () => {
+        showScenarioControls("sensitivity", input.id, output.id);
+        runAssistant("sensitivity", true);
+      });
+    else add("Check saved Excel values", () => runAssistant("verify"));
+  } else {
+    add("Inspect workbook", () => runAssistant("inspect"));
+    add("Check saved Excel values", () => runAssistant("verify"));
+    add("Choose a result to explain", () => show("workspace"));
+  }
+}
+async function runAssistant(
+  action = null,
+  fromControls = false,
+  explicit = {},
+) {
+  if (!canUseScenario()) return;
+  cancelAgentAction();
+  if (!fromControls) $("scenario-tools").hidden = true;
   const token = state.model.token,
-    ticket = ++agentTicket;
-  const question = $("question").value.trim(),
-    input = $("agent-input").value,
-    target = $("agent-target").value;
+    ticket = state.agentTicket;
+  const question = action ? "" : $("question").value.trim();
+  const input = explicit.input || (fromControls ? $("agent-input").value : "");
+  const target =
+    explicit.target || (fromControls ? $("agent-target").value : "");
   const req = {
-    ...payload(),
+    ...payload({ ...state.overrides }),
     inputs: [...state.inputs],
     question,
     allowExternal: $("allow-external").checked,
   };
   if (action) req.action = action;
-  if (fromControls) {
-    if (input) req.input = input;
-    if (target) req.target = target;
-    if (action === "what_if" && $("agent-value").value !== "")
-      req.value = Number($("agent-value").value);
+  if (input) req.input = input;
+  if (target) req.target = target;
+  if (fromControls && action === "what_if") {
+    const value = parseNumberDraft($("agent-value").value);
+    if (value === undefined) {
+      notify(
+        "Enter a valid numeric what-if value; blank does not mean zero.",
+        true,
+      );
+      $("agent-value").focus();
+      return;
+    }
+    req.value = value;
   }
   if (!action && !question)
     return notify("Ask a question or choose an assistant action.", true);
@@ -1279,9 +1689,15 @@ async function runAssistant(action = null, fromControls = false) {
   steps.replaceChildren();
   $("agent-apply").hidden = true;
   proposedAgentOverride = null;
+  const active = () =>
+    ticket === state.agentTicket &&
+    state.model?.token === token &&
+    !state.stale &&
+    !state.expired &&
+    !state.loading;
   try {
     const result = await post("/api/assistant/" + token, req);
-    if (ticket !== agentTicket || state.model?.token !== token) return;
+    if (!active()) return;
     output.replaceChildren(
       el(
         "strong",
@@ -1300,37 +1716,58 @@ async function runAssistant(action = null, fromControls = false) {
       );
     for (const [i, step] of (result.steps || []).entries()) {
       const row = el("div", "agent-step");
-      row.append(
-        el("span", "step-number", String(i + 1).padStart(2, "0")),
-        el("div", "step-info"),
-      );
-      const info = row.lastChild;
+      const info = el("div", "step-info");
       info.append(el("b", "", step.label), el("small", "", step.summary));
+      row.append(el("span", "step-number", String(i + 1)), info);
       steps.append(row);
     }
     if (result.needsInput || result.needsValue)
       showScenarioControls(
         action === "sensitivity" ? "sensitivity" : "what_if",
+        req.input,
+        req.target,
+        false,
       );
     if (result.proposedOverride) {
-      proposedAgentOverride = result.proposedOverride;
-      $("agent-apply").hidden = false;
+      const entries = Object.entries(result.proposedOverride);
+      if (
+        entries.length &&
+        entries.every(
+          ([id, v]) =>
+            state.inputs.has(id) &&
+            state.records.get(id)?.kind === "number" &&
+            typeof v === "number" &&
+            Number.isFinite(v),
+        )
+      ) {
+        proposedAgentOverride = {
+          changes: Object.fromEntries(entries),
+          token,
+          ticket,
+        };
+        $("agent-apply").hidden = false;
+      }
     }
   } catch (err) {
-    if (ticket === agentTicket) output.textContent = err.message;
+    if (active() && !expireModel(err)) output.textContent = err.message;
   }
 }
-document.querySelectorAll("[data-agent]").forEach(
-  (b) =>
-    (b.onclick = () => {
-      const action = b.dataset.agent;
-      if (action === "what_if" || action === "sensitivity")
-        showScenarioControls(action);
-      else {
-        $("scenario-tools").hidden = true;
-        runAssistant(action);
-      }
-    }),
+document.querySelectorAll("[data-agent]").forEach((b) =>
+  b.addEventListener("click", () => {
+    const action = b.dataset.agent;
+    if (action === "what_if" || action === "sensitivity")
+      showScenarioControls(action);
+    else {
+      $("scenario-tools").hidden = true;
+      runAssistant(action);
+    }
+  }),
+);
+["question", "agent-value"].forEach((id) =>
+  $(id).addEventListener("input", () => cancelAgentAction()),
+);
+["agent-input", "agent-target", "allow-external"].forEach((id) =>
+  $(id).addEventListener("change", () => cancelAgentAction()),
 );
 $("assistant-form").onsubmit = (e) => {
   e.preventDefault();
@@ -1338,15 +1775,22 @@ $("assistant-form").onsubmit = (e) => {
 };
 $("agent-run").onclick = () => runAssistant(activeAgentAction, true);
 $("agent-apply").onclick = () => {
-  if (!proposedAgentOverride) return;
-  Object.assign(state.overrides, proposedAgentOverride);
+  if (!canUseScenario()) return;
+  if (
+    !proposedAgentOverride ||
+    proposedAgentOverride.token !== state.model.token ||
+    proposedAgentOverride.ticket !== state.agentTicket
+  )
+    return;
+  for (const [id, value] of Object.entries(proposedAgentOverride.changes))
+    state.drafts.set(id, String(value));
   $("agent-apply").hidden = true;
   show("calculator");
   renderInputs();
-  calculate();
+  scheduleCalculation(0);
 };
 $("download").onclick = () => {
-  if (!state.model) return;
+  if (!canUseScenario()) return;
   const safe = (v) => {
     let s = String(v ?? "");
     if (typeof v === "string" && /^[\s]*[=+\-@]/.test(s)) s = "'" + s;

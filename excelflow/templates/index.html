@@ -1,79 +1,149 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#24644d">
-<title>ExcelFlow AI | Spreadsheet model studio</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='studio.css') }}">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#FFFFFF">
+  <title>ExcelFlow AI | Excel calculator</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='studio.css') }}">
 </head>
 <body>
-<aside class="rail">
-  <div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="6" fill="#B8E3C9"/><path d="M8 11h8m-8 5h8m-8 5h8m4-10v10m-3-3 3 3 4-4" fill="none" stroke="#184B39" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>ExcelFlow<small>MODEL STUDIO</small></span></div>
-  <div class="nav-label">WORKSPACE</div>
-  <nav id="nav">
-    <button class="nav-item active" data-page="workspace"><span class="nav-icon">▦</span> Workbook</button>
-    <button class="nav-item" data-page="calculator"><span class="nav-icon">▥</span> Calculator</button>
-    <button class="nav-item" data-page="graph"><span class="nav-icon">⌘</span> Formula map</button>
-    <button class="nav-item" data-page="analysis"><span class="nav-icon">◷</span> Analysis</button>
-    <button class="nav-item" data-page="assistant"><span class="nav-icon">◇</span> Assistant</button>
+  <!-- Small, self-contained SVG icon set. No external assets. -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6 M12 10v8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4 M7 9l5-5 5 5 M4 16v4h16v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-calculator" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 7h8 M8 11h1 M15 11h1 M8 15h1 M15 15h1 M8 18h1 M15 18h1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-charts" viewBox="0 0 24 24"><path d="M4 4v16h16 M8 16v-5 M12 16V7 M16 16v-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-formulas" viewBox="0 0 24 24"><path d="M9 5h9l-6 7 6 7H9 M4 7v10 M2 12h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m8 12 3 3 5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-message" viewBox="0 0 24 24"><path d="M4 5h16v12H9l-5 4z M8 9h8 M8 13h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-symbol"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg></span><span>ExcelFlow AI</span></div>
+      <div class="file-context" id="model-context" hidden><span>Workbook</span><strong id="file-title">Untitled model</strong></div>
+      <div class="top-actions" id="model-actions" hidden>
+        <label class="sample-switch"><span class="sr-only">Switch sample</span><select id="sample-picker" aria-label="Switch sample"><option value="">Samples</option><option value="transport">Transport cost</option><option value="loan">Loan model</option><option value="profit">Profit model</option><option value="linked">Linked budget</option></select></label>
+        <button id="download" class="btn secondary" disabled>Export results</button>
+        <button id="top-companion" class="btn secondary" disabled>Upload linked files</button>
+        <button id="top-upload" class="btn primary">Upload new file</button>
+      </div>
+    </div>
+  </header>
+
+  <nav id="nav" class="tabs" aria-label="Workbook tools" hidden>
+    <div class="tabs-inner">
+      <button class="nav-item tab-calculator" data-page="calculator"><svg class="icon" aria-hidden="true"><use href="#i-calculator"/></svg>Calculator</button>
+      <button class="nav-item tab-analysis" data-page="analysis"><svg class="icon" aria-hidden="true"><use href="#i-charts"/></svg>Charts</button>
+      <button class="nav-item tab-graph" data-page="graph"><svg class="icon" aria-hidden="true"><use href="#i-formulas"/></svg>Formulas</button>
+      <button class="nav-item tab-workspace" data-page="workspace"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Check cells</button>
+    </div>
   </nav>
-  <div class="rail-bottom"><span class="status-dot"></span><div>Private session<small>Workbook data in temporary memory</small></div></div>
-  <div class="rail-footer">Version 1.0 · Research prototype</div>
-</aside>
-<main class="main">
-<header class="topbar"><div class="breadcrumbs"><span>My workspace</span><span class="chevron">/</span><strong id="file-title">Untitled model</strong></div><div class="top-actions"><select id="sample-picker" aria-label="Switch sample"><option value="">Samples</option><option value="transport">Transport cost</option><option value="loan">Loan model</option><option value="profit">Profit model</option><option value="linked">Linked budget</option></select><button id="download" class="btn secondary" disabled>Export results</button><button id="top-companion" class="btn secondary" disabled>＋ Linked files</button><button id="top-upload" class="btn primary">＋ New workbook</button></div></header>
-<div class="content">
-<div id="notice" role="status" class="notice" hidden></div>
-<section id="agent-dock" class="agent-dock" aria-label="Workbook assistant">
- <div class="agent-head"><div class="agent-title"><span class="agent-icon">◇</span><div><p class="eyebrow">EXCELFLOW AGENT</p><h2>Ask your workbook</h2></div></div><span id="agent-mode" class="mode-badge">Local tools · ML-assisted</span></div>
- <div id="agent-empty" class="agent-empty"><p>Upload a workbook or open a sample. Your assistant can trace formulas, inspect errors and run an actual what-if calculation, without changing the original file.</p><button id="agent-demo" class="btn secondary">Try with sample →</button></div>
- <div id="agent-ready" hidden>
-  <div class="agent-actions"><button data-agent="explain">Explain outputs</button><button data-agent="trace">Trace dependencies</button><button data-agent="verify">Verify saved values</button><button data-agent="what_if">Run what-if</button><button data-agent="sensitivity">Sensitivity study</button></div>
-  <form id="assistant-form">
-    <div class="agent-compose"><textarea id="question" aria-label="Ask your workbook" placeholder="What if diesel price increases by 10%?" maxlength="1200" rows="2"></textarea><button class="btn primary" type="submit">Ask agent →</button></div>
-    <div id="scenario-tools" class="scenario-tools" hidden><label>Confirmed input<select id="agent-input"><option value="">Choose input</option></select></label><label>New value<input type="number" step="any" id="agent-value" placeholder="e.g. 100"></label><label>Output<select id="agent-target"><option value="">All selected outputs</option></select></label><button id="agent-run" type="button" class="btn secondary">Run calculation</button></div>
-    <div id="agent-privacy" class="agent-privacy">Formula results are calculated locally on the server. External LLM is not configured.</div>
-    <label class="tick consent" id="external-consent" hidden><input type="checkbox" id="allow-external"> I allow sending the selected verified calculation context to the configured external model.</label>
-  </form>
-  <div id="assistant-answer" class="assistant-answer" hidden aria-live="polite"></div><div id="agent-steps" class="agent-steps"></div><button id="agent-apply" class="btn primary" hidden>Apply this scenario to calculator →</button>
- </div>
-</section>
-<section id="workspace" class="page active">
- <div class="heading-row"><div><p class="eyebrow">SPREADSHEET AUTOMATION</p><h1>Turn a workbook<br class="mobile-break"> into a working model.</h1><p class="intro">Extract formulas, confirm inputs, and explore results in a new interface. No formula rewriting required.</p></div><div class="engine-badge"><span class="status-dot"></span> Deterministic engine</div></div>
- <div id="welcome">
- <div class="upload-zone" id="dropzone"><input id="file" type="file" accept=".xlsx" hidden><input id="companion-file" type="file" accept=".xlsx" multiple hidden>
- <div class="sheet-icon"><span>▦</span><b>.XLSX</b></div>
- <div><h2>Import an Excel workbook</h2><p>Drag and drop or choose a file. Supports .xlsx, up to 5 MB combined. Add companion workbooks after opening the primary file.</p></div>
- <button id="browse" class="btn primary">Choose workbook</button><small>Formulas and structure are inspected locally on the server; no external AI by default.</small></div>
- <div class="section-title"><h2>Try a sample model</h2><p>Original, synthetic workbooks with visible formulas.</p></div>
- <div class="sample-grid">
- <button class="sample" data-demo="transport"><span class="sample-symbol transport">↗</span><span class="sample-type">COST ANALYSIS</span><strong>Transport operating cost</strong><span>Fuel, mileage, wages and expense estimation.</span><b>Open sample →</b></button>
- <button class="sample" data-demo="loan"><span class="sample-symbol loan">₹</span><span class="sample-type">FINANCIAL MODEL</span><strong>Loan repayment</strong><span>Monthly payment, interest and duration.</span><b>Open sample →</b></button>
- <button class="sample" data-demo="profit"><span class="sample-symbol profit">≋</span><span class="sample-type">BUSINESS MODEL</span><strong>Profit and margin</strong><span>Unit economics, revenue and net margin.</span><b>Open sample →</b></button>
- <button class="sample" data-demo="linked"><span class="sample-symbol transport">⤴</span><span class="sample-type">LINKED WORKBOOKS</span><strong>Supplier rate budget</strong><span>Two spreadsheets with shared cost inputs.</span><b>Open linked model →</b></button>
- </div>
- <div class="process-strip"><div><b>01</b><span>Inspect workbook</span></div><i>→</i><div><b>02</b><span>Confirm ML roles</span></div><i>→</i><div><b>03</b><span>Calculate &amp; visualize</span></div></div>
- </div>
- <div id="loaded" hidden>
-  <div id="stats" class="stat-grid"></div>
-  <div id="linked-check" class="panel cache-check" hidden aria-live="polite"></div><div id="cache-check" class="panel cache-check" aria-live="polite"></div>
-  <div class="panel role-panel">
-   <div class="panel-header"><div><h2>Cell inventory</h2><p>Suggested roles are from a trained classifier. You decide which values can change and which formulas are shown.</p></div><button id="go-calc" class="btn primary">Open calculator →</button></div>
-   <div class="filters"><input id="search" placeholder="Find label, cell or sheet" aria-label="Search inventory"><select id="sheet-filter" aria-label="Filter worksheet"><option value="">All worksheets</option></select><select id="role-filter" aria-label="Filter role"><option value="">All roles</option><option value="input">Input</option><option value="constant">Constant</option><option value="intermediate">Intermediate</option><option value="output">Output</option><option value="label">Label</option></select><label class="tick"><input id="only-useful" type="checkbox"> Hide label cells</label></div>
-   <div class="table-scroll"><table><thead><tr><th>Cell / Label</th><th>Value / Formula</th><th>ML suggestion</th><th>Use as input</th><th>Show result</th></tr></thead><tbody id="cell-table"></tbody></table></div>
-   <p class="footnote" id="inventory-count"></p>
+
+  <input id="file" type="file" accept=".xlsx" hidden>
+  <input id="companion-file" type="file" accept=".xlsx" multiple hidden>
+
+  <div class="app-grid">
+    <main class="main">
+      <div id="notice" role="status" class="notice" hidden></div>
+      <section id="expired-state" class="notice error" aria-live="polite" hidden>
+        <div><strong>Workbook session expired.</strong><p>Upload your workbook again to continue.</p></div>
+        <button id="expired-upload" class="btn primary">Upload Excel file</button>
+      </section>
+      <section id="linked-check" class="panel linked-check" aria-live="polite" hidden></section>
+
+      <section id="home" class="page active">
+        <div id="welcome" class="welcome">
+          <h1>Turn an Excel file into a calculator</h1>
+          <p class="intro">Upload a spreadsheet with formulas, change its inputs, and see the results instantly.</p>
+          <div class="upload-zone" id="dropzone">
+            <span class="upload-icon"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg></span>
+            <button class="btn primary upload-button" id="browse">Upload Excel file</button>
+            <p>or drag and drop an Excel file here</p>
+            <small>.xlsx only · Up to 5 MB, including linked files</small>
+          </div>
+          <div class="samples"><span>Try a sample:</span>
+            <button class="sample-link" data-demo="transport">Transport cost</button>
+            <button class="sample-link" data-demo="loan">Loan repayment</button>
+            <button class="sample-link" data-demo="profit">Profit and margin</button>
+            <button class="sample-link" data-demo="linked">Linked budget</button>
+          </div>
+          <div class="process-strip" aria-label="Three steps">
+            <div><span class="step-index">1</span><span><strong>Upload</strong><small>Use an Excel file with formulas.</small></span></div>
+            <div><span class="step-index">2</span><span><strong>Check cells</strong><small>Confirm inputs and results.</small></span></div>
+            <div><span class="step-index">3</span><span><strong>Calculate</strong><small>Change values and explore results.</small></span></div>
+          </div>
+          <p class="privacy-note">The original file stays unchanged. Avoid uploading confidential data to this public demo.</p>
+        </div>
+      </section>
+
+      <section id="calculator" class="page">
+        <div class="heading-row"><div><h1>Calculator</h1><p class="intro">Change the values below to update your results.</p></div><button class="btn secondary" id="reset-values">Reset values</button></div>
+        <div class="empty-state" data-empty>Upload an Excel file to use the calculator.</div>
+        <div class="calc-layout" data-ready hidden>
+          <section class="panel input-panel"><div class="panel-header"><div><h2>Inputs</h2><p>Values from the workbook that you can edit.</p></div></div><form id="input-form"><div id="inputs"></div><button class="btn calc-btn wide" type="submit">Recalculate</button></form></section>
+          <section class="results"><div class="result-head"><h2>Results</h2><span id="run-status" aria-live="polite">Original values</span></div><div class="output-grid" id="outputs"></div><div class="panel"><div class="panel-header"><div><h2>Original and current values</h2><p>Each output uses its own scale and unit.</p></div></div><div id="comparison"></div></div></section>
+        </div>
+      </section>
+
+      <section id="analysis" class="page">
+        <div class="heading-row"><div><h1>Charts</h1><p class="intro">Explore how changing an input affects the results.</p></div></div>
+        <div class="empty-state" data-empty>Upload an Excel file to view charts.</div>
+        <div data-ready hidden><div class="analysis-grid">
+          <section class="panel"><h2>Sensitivity chart</h2><p>Change one number from 80% to 120% of its current value. The other inputs stay the same.</p><label>Input<select id="sensitivity-input"></select></label><label>Result<select id="sensitivity-output"></select></label><button id="run-sensitivity" class="btn chart-btn wide">Run five scenarios</button><div id="sensitivity-chart"></div></section>
+          <section class="panel"><h2>Composition chart</h2><p>Select comparable values, such as separate cost components.</p><div id="pie-choices"></div><label class="tick consent"><input type="checkbox" id="confirm-pie"> These values are distinct parts of the same unit.</label><div id="pie-chart"></div><p class="footnote">Negative, nonnumeric, incomplete or mixed-unit values should not be used as chart categories.</p></section>
+        </div></div>
+      </section>
+
+      <section id="graph" class="page">
+        <div class="heading-row"><div><h1>Formulas</h1><p class="intro">See how each result is calculated from its source cells.</p></div></div>
+        <div class="empty-state" data-empty>Upload an Excel file to explore formulas.</div>
+        <div data-ready hidden><div class="panel graph-panel"><div class="panel-header"><div><h2>How this is calculated</h2><p>Select a result to see its source cells and working steps.</p></div><label class="graph-select"><span class="sr-only">Result to trace</span><select id="graph-target"><option value="">Selected results</option></select></label></div><div class="legend"><span><i class="key input"></i> Editable input</span><span><i class="key constant"></i> Fixed value</span><span><i class="key intermediate"></i> Working step</span><span><i class="key output"></i> Result</span></div><div id="graph-caption" class="footnote"></div><div id="graph-canvas" tabindex="0" aria-label="Scrollable dependency diagram"></div><div class="node-detail" id="node-detail">Select a cell in the diagram to view its calculation and direct references.</div></div></div>
+      </section>
+
+      <section id="workspace" class="page">
+        <div class="heading-row"><div><h1>Check cells</h1><p class="intro">Review the suggested roles and choose which cells to edit or show as results.</p></div><button id="go-calc" class="btn calc-btn">Back to calculator</button></div>
+        <div id="loaded" hidden>
+          <div id="stats" class="stat-grid"></div>
+          <div id="cache-check" class="panel cache-check" aria-live="polite"></div>
+          <section class="panel role-panel">
+            <div class="panel-header"><div><h2>Cell roles</h2><p>A trained classifier suggests roles; you can correct any suggestion.</p></div></div>
+            <div class="filters"><input id="search" placeholder="Find label, cell or sheet" aria-label="Search cells"><select id="sheet-filter" aria-label="Filter worksheet"><option value="">All worksheets</option></select><select id="role-filter" aria-label="Filter role"><option value="">All roles</option><option value="input">Editable input</option><option value="constant">Fixed value</option><option value="intermediate">Working step</option><option value="output">Result</option><option value="label">Label</option></select><label class="tick"><input id="only-useful" type="checkbox"> Hide labels</label></div>
+            <div class="table-scroll"><table><thead><tr><th>Cell and label</th><th>Value or formula</th><th>Suggested role</th><th>Use as input</th><th>Show result</th></tr></thead><tbody id="cell-table"></tbody></table></div>
+            <p class="footnote" id="inventory-count"></p>
+          </section>
+          <section id="warnings" class="panel warning-panel" hidden><h2>Please check</h2><p>Missing linked cells and incomplete or unsupported calculations appear here.</p><ul id="warning-list"></ul></section>
+          <section class="panel model-note"><h2>About cell suggestions</h2><div id="ml-details">Model details appear after upload.</div><p>Cell classification is a suggestion. The formula calculator performs the actual arithmetic.</p></section>
+        </div>
+      </section>
+    </main>
+
+    <aside id="agent-dock" class="agent-dock" aria-label="Workbook assistant" hidden>
+      <div class="agent-head"><div class="agent-title"><span class="agent-icon"><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg></span><h2>Ask assistant</h2></div><button id="agent-close" type="button" class="icon-button" aria-label="Close assistant"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <div id="agent-empty" class="agent-empty" hidden><p>Upload an Excel file first.</p><button id="agent-demo" class="btn secondary">Try a sample</button></div>
+      <div id="agent-ready" hidden>
+        <span id="agent-mode" class="mode-badge">Local calculation tools</span>
+        <p>Ask about your formulas or preview a change. Your original file stays unchanged.</p>
+        <div id="agent-examples" class="agent-examples" aria-label="Example questions"></div>
+        <form id="assistant-form">
+          <label for="question">Your question</label>
+          <div class="agent-compose"><textarea id="question" placeholder="Ask about a result or change an input" maxlength="1200" rows="3"></textarea><button class="btn assistant-btn" type="submit">Ask assistant</button></div>
+          <div class="agent-actions"><button type="button" data-agent="verify">Check saved values</button><button type="button" data-agent="what_if">What-if calculation</button><button type="button" data-agent="sensitivity">Sensitivity study</button></div>
+          <div id="scenario-tools" class="scenario-tools" hidden><label>Input<select id="agent-input"><option value="">Choose input</option></select></label><label>New value<input type="number" step="any" id="agent-value" placeholder="Enter a number"></label><label>Result<select id="agent-target"><option value="">All selected results</option></select></label><button id="agent-run" type="button" class="btn assistant-btn">Run calculation</button></div>
+          <div id="agent-privacy" class="agent-privacy">Local calculation tools are available. External AI is not configured.</div>
+          <label class="tick consent" id="external-consent" hidden><input type="checkbox" id="allow-external"> Allow sending the selected verified calculation context to the configured external model.</label>
+        </form>
+        <div id="assistant-answer" class="assistant-answer" hidden aria-live="polite"></div>
+        <div id="agent-steps" class="agent-steps"></div>
+        <button id="agent-apply" class="btn assistant-btn wide" hidden>Apply scenario</button>
+      </div>
+    </aside>
   </div>
-  <div id="warnings" class="panel warning-panel" hidden><h2>Calculation notes</h2><p>Unsupported functions and error cells are never presented as a valid calculation.</p><ul id="warning-list"></ul></div>
- </div>
-</section>
-<section id="calculator" class="page"><div class="heading-row"><div><p class="eyebrow">MODEL RUNNER</p><h1>Scenario calculator</h1><p class="intro">Change confirmed inputs and compare against the original values.</p></div><button class="btn secondary" id="reset-values">Reset values</button></div><div class="empty-state" data-empty>Open a workbook to configure a scenario.</div><div class="calc-layout" data-ready hidden><div class="panel input-panel"><div class="panel-header"><div><h2>Editable inputs</h2><p>Values follow their original workbook cells.</p></div></div><form id="input-form"><div id="inputs"></div><button class="btn primary wide" type="submit">Recalculate →</button></form></div><div class="results"><div class="result-head"><h2>Calculated outputs</h2><span id="run-status">Original baseline</span></div><div class="output-grid" id="outputs"></div><div class="panel"><div class="panel-header"><div><h2>Scenario comparison</h2><p>One scale per output; absolute values remain in workbook units.</p></div></div><div id="comparison"></div></div></div></div></section>
-<section id="graph" class="page"><div class="heading-row"><div><p class="eyebrow">DEPENDENCY GRAPH</p><h1>Trace the calculation.</h1><p class="intro">Formula cells point back to their source cells. Every arrow follows a real workbook reference.</p></div></div><div class="empty-state" data-empty>Open a workbook to map calculation dependencies.</div><div data-ready hidden><div class="panel graph-panel"><div class="panel-header"><div><h2>Calculation map</h2><p>Choose an output or view a compact graph for all selected outputs.</p></div><select id="graph-target"><option value="">Selected outputs</option></select></div><div class="legend"><i class="key input"></i> Editable input <i class="key constant"></i> Source <i class="key intermediate"></i> Formula <i class="key output"></i> Output</div><div id="graph-caption" class="footnote"></div><div id="graph-canvas"></div><div class="node-detail" id="node-detail">Click a node to inspect its formula and direct dependencies.</div></div></div></section>
-<section id="analysis" class="page"><div class="heading-row"><div><p class="eyebrow">WHAT-IF REPORTING</p><h1>Explore your results.</h1><p class="intro">Use a one-variable sensitivity study and intentionally selected chart categories.</p></div></div><div class="empty-state" data-empty>Open a workbook to explore a scenario.</div><div data-ready hidden><div class="analysis-grid"><div class="panel"><h2>Sensitivity analysis</h2><p>Vary a single numeric input from 80% to 120% of its current value, keeping other inputs unchanged.</p><label>Input<select id="sensitivity-input"></select></label><label>Output<select id="sensitivity-output"></select></label><button id="run-sensitivity" class="btn primary wide">Run 5 scenarios</button><div id="sensitivity-chart"></div></div><div class="panel"><h2>Composition chart</h2><p>Select output values that are comparable in the same unit, e.g. cost components. Percentage shares are calculated from those values only.</p><div id="pie-choices"></div><label class="tick consent"><input type="checkbox" id="confirm-pie"> I confirm these are non-overlapping parts of the same unit.</label><div id="pie-chart"></div><p class="footnote">Negative, nonnumeric or mixed-unit values should not be used as pie chart categories.</p></div></div></div></section>
-<section id="assistant" class="page"><div class="heading-row"><div><p class="eyebrow">AGENT WORKBENCH</p><h1>Understand the model.</h1><p class="intro">The agent chooses from bounded tools. Numeric outputs always come from the formula engine, not an LLM.</p></div></div><div class="panel model-note"><h2>Role classifier</h2><div id="ml-details">Model metadata appears after upload.</div><p>Confidence values are classifier probabilities, not guarantees. Unfamiliar layouts need human review.</p></div></section><footer><span>ExcelFlow AI · Open spreadsheet model studio</span><span id="footer-ml">Deterministic calculation • no macro execution</span></footer>
-</div>
-</main>
-<script type="module" src="{{ url_for('static', filename='studio.js') }}"></script>
+  <button type="button" id="agent-toggle" class="btn agent-toggle" aria-controls="agent-dock" aria-expanded="false" hidden><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg>Ask assistant</button>
+  <footer><span>ExcelFlow AI</span><span id="footer-ml">Research demo · Calculates supported Excel formulas</span></footer>
+  <script type="module" src="{{ url_for('static', filename='studio.js') }}"></script>
 </body>
 </html>

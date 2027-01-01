@@ -349,7 +349,7 @@ def run_agent(e, payload, calculate):
     if new is None:
         return _result(
             "local",
-            'Enter the proposed numeric value, e.g. "What if diesel price increases by 10%?" No values were changed.',
+            "Enter the proposed numeric value using the scenario controls. No values were changed.",
             steps,
             needsValue=True,
         )
